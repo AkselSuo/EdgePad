@@ -4,10 +4,10 @@
 A free Mac menu bar app that turns the edges of your trackpad into controls.</p>
 
 <p align="center">
-  <a href="docs/launch-film.mp4"><img src="docs/launch-film.webp" width="900" alt="The EdgePad launch film: a finger slides along the edges of a MacBook trackpad to change volume and brightness, then drags a recent screenshot into a chat"></a>
+  <a href="https://cdn.jsdelivr.net/gh/AkselSuo/EdgePad@main/docs/launch-film.mp4"><img src="docs/launch-film.webp" width="900" alt="The EdgePad launch film: a finger slides along the edges of a MacBook trackpad to change volume and brightness, then drags a recent screenshot into a chat"></a>
 </p>
 
-<p align="center"><a href="docs/launch-film.mp4">▶ Watch it with sound</a></p>
+<p align="center"><a href="https://cdn.jsdelivr.net/gh/AkselSuo/EdgePad@main/docs/launch-film.mp4">▶ Watch it with sound</a></p>
 
 ## What it does
 

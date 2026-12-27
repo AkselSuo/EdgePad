@@ -41,6 +41,15 @@ function camAt(a, b, k) {
   for (const n of ['h', 'fov']) r[n] = Math.exp(mix(Math.log(a[n]), Math.log(b[n] ?? a[n]), k));
   r.at = a.at.map((v, i) => mix(v, (b.at ?? a.at)[i], k)); const f = a.focus ?? a.at, g = b.focus ?? b.at ?? f; r.focus = f.map((v, i) => mix(v, g[i], k)); return r;
 }
+/** One unbroken camera move through several set-ups: [seconds, set-up, how long before and after it the turn is spread]. The camera never
+ *  stops at a set-up; its speed changes gradually from one leg to the next. `drift` is the change per second it already has when the move begins. */
+function glide(stops, drift, t) {
+  const flat = c => [...c.at, ...c.focus, c.az, c.el, c.lens, Math.log(c.h)], soft = (x, w) => { if (x <= -w) return 0; if (x >= w) return x; const v = (x + w) / (2 * w); return 2 * w * v ** 4 * (v * v - 3 * v + 2.5); };
+  const all = stops.map(([at, c, w]) => ({ at, w, c: flat(c) })), first = all[0].c.map((v, i) => v - drift[i] * all[0].at), legs = all.map((a, n) => n < all.length - 1 ? a.c.map((v, i) => (all[n + 1].c[i] - v) / (all[n + 1].at - a.at)) : a.c.map(() => 0));
+  // Every stop bends the path: the speed after it minus the speed before it, spread over its time
+  const r = first.map((v, i) => all.reduce((sum, a, n) => sum + (legs[n][i] - (n ? legs[n - 1][i] : drift[i])) * soft(t - a.at, a.w), all[0].c[i] - drift[i] * all[0].at + drift[i] * t));
+  return { at: r.slice(0, 3), focus: r.slice(3, 6), az: r[6], el: r[7], lens: r[8], h: Math.exp(r[9]), fov: stops[0][1].fov, sx: 0, sy: 0 };
+}
 const base = () => ({ lid: 0, light: 0, laptop: 1, floor: 1, key: 0.6, sky: 0.25, env: 1.35, turn: 0, exposure: 1, fade: 1, zones: { lines: 0, icons: 0, glow: {} }, keys: 1, screen: { dim: 0, muted: false, micoff: false } });
 
 const SHOTS = [
@@ -72,22 +81,22 @@ const SHOTS = [
     for (let i = 0; i < 6; i++) { const at = 0.5 + i * 0.25; s.zones.glow[i] = Math.min(ramp(t, at - 0.02, at + 0.05), 1 - 0.72 * ramp(t, at + 0.3, at + 0.75)) * 0.95; s.zones.names[i] = out(t, at - 0.01, at + 0.35); if (t > at - 0.13 && t < at + 0.12) s.touch = { x: (i - 2.5) * 26, y: 41, z: 0.004, show: span(t, at - 0.13, at + 0.12, 0.07) * 0.8, ring: clamp((t - at) / 0.12), size: 0.75, lamp: 0.2 }; }
   } },
   { at: 19, play(s, t) { // Close in on the quick key, up to the screen, and yesterday's screenshot into Slack: one move, no cut
-    const LID = 112, near = ramp(t, 0, 0.62), rise = ramp(t, 0.98, 1.78), follow = ramp(t, 1.97, 2.77), settle = ramp(t, 2.8, 4.1), spot = (x, y) => onScreen(x, y, LID); s.lid = LID; s.light = 0.85; s.turn = -0.2;
-    const pad = { at: [0.22, 0, PAD_Z - 0.2], az: 13, el: 36, h: 1.0, fov: 26, lens: 0.026, focus: [2.5 * 26 * PX, 0, PAD_Z - 0.41] }, key = { at: [0.52, 0, PAD_Z - 0.33], az: 17, el: 41, h: 0.6, fov: 26, lens: 0.02, focus: [2.5 * 26 * PX, 0, PAD_Z - 0.43] };
-    const shelf = { at: spot(1225, 830), az: 15, el: 15, h: 1.16, fov: 26, lens: 0.03, focus: spot(1330, 800) }, slack = { at: spot(730, 850), az: -9, el: 17, h: 1.02, fov: 26, lens: 0.024, focus: spot(620, 860) }, whole = { at: spot(655, 735), az: -12, el: 18, h: 1.6, fov: 26, lens: 0.018, focus: spot(620, 700) };
-    s.cam = camAt(camAt(camAt(camAt(pad, key, near), shelf, rise), slack, follow), whole, settle); s.cam.az -= Math.max(t - 3.4, 0) * 1.2;
+    const LID = 112, spot = (x, y) => onScreen(x, y, LID), quick = 2.5 * 26 * PX; s.lid = LID; s.light = 0.85; s.turn = -0.2;
+    const pad = { at: [0.22, 0, PAD_Z - 0.2], az: 13, el: 36, h: 1.0, fov: 26, lens: 0.026, focus: [quick, 0, PAD_Z - 0.41] }, key = { at: [0.5, 0, PAD_Z - 0.36], az: 13.5, el: 38, h: 0.62, lens: 0.02, focus: [quick, 0, PAD_Z - 0.43] };
+    const shelf = { at: spot(1215, 800), az: 8, el: 17, h: 1.3, lens: 0.03, focus: spot(1330, 800) }, slack = { at: spot(760, 815), az: -6, el: 17, h: 1.24, lens: 0.024, focus: spot(640, 850) }, whole = { at: spot(655, 735), az: -12, el: 18, h: 1.62, lens: 0.018, focus: spot(620, 720) };
+    s.cam = glide([[0.3, pad, 0.3], [0.86, key, 0.42], [2.35, shelf, 0.6], [3.95, slack, 0.7], [6.6, whole, 0.6]], [0.0613, 0, 0, 0, 0, 0, -1.2, -0.267, 0, 0.0027], t);
     // The key lights up from inside while everything round it steps back
-    const press = Math.min(ramp(t, 0.42, 0.5), 1 - ramp(t, 1.3, 1.7)), beat = press * (0.86 + 0.14 * Math.cos((t - 0.5) * 9) * Math.exp(-(t - 0.5) * 3)), names = 1 - ramp(t, 0, 0.35), back = ramp(t, 0.05, 0.45);
+    const press = Math.min(ramp(t, 0.42, 0.5), 1 - ramp(t, 1.35, 2.05)), beat = press * (0.86 + 0.14 * Math.cos((t - 0.5) * 9) * Math.exp(-(t - 0.5) * 3)), names = 1 - ramp(t, 0, 0.35), back = ramp(t, 0.05, 0.45);
     s.zones = { lines: 1 - 0.55 * back, icons: 1 - 0.65 * back, glow: {}, names: {}, hot: { 5: clamp(beat) } }; for (let i = 0; i < 6; i++) { s.zones.glow[i] = i === 5 ? 0.266 + 0.25 * back : 0.266 * names; s.zones.names[i] = i === 5 ? 1 : names; }
     s.key = mix(0.5, 0.26, press); s.env = mix(1.35, 0.95, press); s.bloom = 1 + 2.4 * press; s.touch = { x: 65, y: 41, z: 0.004, show: span(t, 0.2, 0.62, 0.12) * 0.7, ring: clamp((t - 0.46) / 0.5), wide: 2.1, size: 0.62, lamp: 1.6 };
     // The panel springs open, the picture is picked up, carried over and dropped, and the panel goes
-    const u = t - 0.75, shut = ramp(u, 2.1, 2.45); s.screen.shelf = { open: spring(u, 0.3, 1.15) * (1 - shut), cards: [0, 1, 2, 3, 4, 5, 6].map(i => spring(u, 0.42 + i * 0.04, 1.2)), hover: span(u, 0.95, 1.4, 0.12), taken: u >= 1.18 ? 1 : 0 };
-    const go = ramp(u, 1.24, 1.96), land = ramp(u, 1.9, 2.02), lift = ramp(u, 1.16, 1.3) * (1 - land), drop = { x: THUMB.x + THUMB.w / 2, y: THUMB.y + THUMB.h / 2 }, x = mix(PICK_CARD.x, drop.x, go), y = mix(PICK_CARD.y, drop.y, go) - Math.sin(go * Math.PI) * 46;
-    s.card = { x, y, lift, size: mix(1.03 + 0.05 * lift, THUMB.w / CARD.w, ramp(u, 1.66, 2.0)), tilt: Math.sin(go * Math.PI) * 0.07, show: u >= 1.18 && u < 2.02 };
-    const come = ramp(u, 0.6, 1.1), leave = ramp(u, 2.08, 2.42), grip = { x: x + 34 * (1 - 0.5 * go), y: y + 18 * (1 - 0.4 * go) }; s.arrow = { x: mix(mix(1560, grip.x, come), SEND.x + 3, leave), y: mix(mix(1010, grip.y, come), SEND.y + 5, leave), size: 1 - 0.1 * Math.max(ramp(u, 1.1, 1.18) * (1 - land), span(u, 2.42, 2.6, 0.07)), show: span(u, 0.55, 3.0, 0.2) };
-    s.screen.slack = { over: ramp(u, 1.42, 1.6) * (1 - ramp(u, 1.94, 2.12)), attach: ramp(u, 1.7, 1.92), thumb: u >= 2.02, press: span(u, 2.42, 2.6, 0.07), sent: out(u, 2.52, 3.1) };
+    const shut = ramp(t, 4.15, 4.7); s.screen.shelf = { open: spring(t, 1.2, 0.95) * (1 - shut), cards: [0, 1, 2, 3, 4, 5, 6].map(i => spring(t, 1.34 + i * 0.05, 1)), hover: span(t, 2.2, 2.9, 0.2), taken: t >= 2.62 ? 1 : 0 };
+    const go = mix(ramp(t, 2.7, 3.95), smooth(ramp(t, 2.6, 4.05)), 0.2), land = ramp(t, 3.88, 4.06), lift = ramp(t, 2.6, 2.85) * (1 - land), drop = { x: THUMB.x + THUMB.w / 2, y: THUMB.y + THUMB.h / 2 }, x = mix(PICK_CARD.x, drop.x, go), y = mix(PICK_CARD.y, drop.y, go) - Math.sin(go * Math.PI) * 46;
+    s.card = { x, y, lift, size: mix(1.03 + 0.05 * lift, THUMB.w / CARD.w, ramp(t, 3.3, 4.02)), tilt: Math.sin(go * Math.PI) * 0.06, show: t >= 2.62 && t < 4.06 };
+    const come = ramp(t, 1.65, 2.5), leave = ramp(t, 4.08, 4.7), grip = { x: x + 34 * (1 - 0.5 * go), y: y + 18 * (1 - 0.4 * go) }; s.arrow = { x: mix(mix(1560, grip.x, come), SEND.x + 3, leave), y: mix(mix(1010, grip.y, come), SEND.y + 5, leave), size: 1 - 0.1 * Math.max(ramp(t, 2.52, 2.64) * (1 - land), span(t, 4.72, 4.94, 0.09)), show: span(t, 1.6, 5.9, 0.25) };
+    s.screen.slack = { over: ramp(t, 3.05, 3.35) * (1 - ramp(t, 3.92, 4.2)), attach: ramp(t, 3.5, 3.86), thumb: t >= 4.06, press: span(t, 4.72, 4.94, 0.09), sent: smooth(1 - Math.pow(1 - clamp((t - 4.8) / 1.1), 1.6)) };
   } },
-  { at: 24, play(s, t) { // A finger runs round the edges, the laptop goes, and what is left is the logo
+  { at: 25, play(s, t) { // A finger runs round the edges, the laptop goes, and what is left is the logo
     const go = clamp(mix(t / 1.42, smooth(t / 1.42), 0.45)), a = 85, b = 143, way = go * (2 * a + b), x = way < a ? -71.5 : way < a + b ? -71.5 + way - a : 71.5, y = way < a ? -44 + way : way < a + b ? 41 : 41 - (way - a - b);
     const lit = way < a ? clamp((y + 48) / 82) : way < a + b ? 1 + 6 * (way - a) / b : 7 + clamp((34 - y) / 82), gone = ramp(t, 0.75, 1.5), form = ramp(t, 1.4, 1.72), shrink = ramp(t, 1.45, 2.2), part = ramp(t, 1.95, 2.75);
     s.lid = 112; s.light = 0.85 * (1 - gone); s.laptop = s.floor = 1 - gone; s.key = 0.4; s.env = mix(1.0, 0.8, t / 1.2); s.turn = mix(-0.75, -0.95, t / 1.5); s.keys = 1 - gone;
@@ -98,7 +107,7 @@ const SHOTS = [
     s.bloom = 1 + 2.2 * gone; s.fade = 1 - ramp(t, 4.7, 5.6); s.lockup = { t: t - 2.02, alpha: Math.pow(s.fade, 0.45) };
   } },
 ];
-export const LENGTH = 30;
+export const LENGTH = 31;
 // Stills outside the film, for thumbnails: 100, 101 and so on
 const poster = (at, cam, glow, more = {}) => SHOTS.push({ at, play(s) { Object.assign(s, { lid: 112, light: 0.85, turn: -0.2, key: 0.5, env: 1.3, bloom: 1.35, ...more }); s.cam = { fov: 26, sx: 0, sy: 0, ...cam }; s.zones = { lines: 1, icons: 1, glow }; } });
 const moody = { env: 0.92, key: 0.26, sky: 0.16, turn: -0.12, bloom: 2.3, exposure: 1.08 };
@@ -114,8 +123,8 @@ const WORDS = [
   [8.05, 11.95, 0.0625, 0.87, 76, ['Slide for volume.'], { scrim: true }],
   [12.3, 15.85, 0.0625, 0.42, 76, ['Slide for', 'brightness.'], { sub: 'Right where your\nfinger already is.' }],
   [16.05, 18.95, 0.0625, 0.80, 76, ['Tap for the rest.'], { scrim: true }],
-  [19.45, 21.1, 0.0625, 0.87, 76, ['One tap away.'], { scrim: true }],
-  [22.6, 23.95, 0.0625, 0.87, 76, ['Drag it anywhere.'], { scrim: true }],
+  [19.45, 21.2, 0.0625, 0.87, 76, ['One tap away.'], { scrim: true }],
+  [21.65, 23.4, 0.0625, 0.87, 76, ['Drag it anywhere.'], { scrim: true }],
 ];
 
 // The logo: the mark, and the name that comes out from behind it. Measured here because the mark is part of the scene and the name is not.
@@ -198,5 +207,5 @@ function draw(t, fps = 60) {
   room.finish({ exposure: centre.exposure, fade: centre.fade, bloom: centre.bloom ?? 1, seed: (t * 60) % 97 });
   c2.globalAlpha = 1; c2.drawImage(renderer.domElement, 0, 0); aim(centre.cam, [0, 0], [0.5, 0.5]); words(t); captions(centre);
 }
-window.filmLength = LENGTH; window.frame = (t, fps) => { draw(t, fps); return sheetCanvas.toDataURL('image/jpeg', 0.97).split(',')[1]; }; window.draw = draw;
-draw(+(query.get('t') || 30)); window.ready = true;
+window.filmLength = LENGTH; window.frame = (t, fps) => { draw(t, fps); return sheetCanvas.toDataURL('image/jpeg', 0.97).split(',')[1]; }; window.draw = draw; window.cameraAt = t => state(t, SHOTS[shotAt(t)]).cam;
+draw(+(query.get('t') || 31)); window.ready = true;
