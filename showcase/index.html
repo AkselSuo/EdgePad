@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EdgePad in 3D</title>
+<meta name="claude:search" content="An animated 3D product showcase of EdgePad, a Mac app that turns the edges of a laptop trackpad into controls. A modelled silver laptop on a sky blue studio backdrop plays each gesture: volume, brightness, mute, play, screenshots, window overview. Drag to look around, or click a trackpad zone or a button to play that gesture.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap">
+<style>
+:root{color-scheme:light;--sky:#58b8ea;--ink:#06222e;--hot:#ff6a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:linear-gradient(#a5dcf8,#58b8ea 60%,#3ea3db);color:var(--ink);font:16px/1.5 Inter,-apple-system,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}
+#stage.zone{cursor:pointer}#stage:active{cursor:grabbing}
+header,footer{position:fixed;left:0;right:0;padding-inline:max(4vw,16px);pointer-events:none}
+header{top:clamp(16px,3.5vh,36px)}
+h1{font:600 20px/1.2 Outfit,Inter,sans-serif;margin:0 0 10px}
+h2{font:600 clamp(26px,4vw,44px)/1.05 Outfit,Inter,sans-serif;margin:0 0 8px;text-wrap:balance}
+header p{margin:0;max-width:52ch;min-height:3em;font-size:17px}
+.wide header{right:auto;width:30%;top:13vh}
+.wide h2{min-height:3.15em;display:flex;align-items:end}
+footer{bottom:clamp(12px,2.6vh,28px)}
+nav{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;padding:4px;margin:-4px}
+button{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:22px;font:500 15px Inter,sans-serif;color:var(--ink);background:#ffffff8c;cursor:pointer}
+button:hover{background:#ffffffc4}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
+#play{background:var(--ink);color:#fff;min-width:100px}
+small{display:block;margin-top:10px;font-size:13px}
+@media(max-width:600px){header p{font-size:16px}}
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="A silver laptop. A finger uses the zones along its trackpad edges and the screen responds."></canvas>
+<header>
+  <h1>EdgePad</h1>
+  <h2 id="title">Loading the 3D scene…</h2>
+  <p id="text">EdgePad turns the edges of a MacBook trackpad into controls.</p>
+</header>
+<footer>
+  <nav aria-label="Gestures"><button id="play" type="button">Pause</button></nav>
+  <small>Drag to look around, or click a zone on the trackpad. A 3D illustration with sample content on its screen.</small>
+</footer>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.184.0/examples/jsm/"}}
+</script>
+<script src="screen.js"></script>
+<script src="story.js"></script>
+<script type="module" src="scene.js"></script>
+</body>
+</html>

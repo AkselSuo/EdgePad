@@ -1,0 +1,242 @@
+import AppKit
+import EdgePadCore
+import ServiceManagement
+
+/// Finger positions in millimetres, updated only while settings are open. Separate from the
+/// engine so that a moving finger redraws the dots and not the whole window.
+final class LiveFingers: ObservableObject {
+    @Published var points: [CGPoint] = []
+}
+
+/// Connects touches to gestures, gestures to actions, and holds the settings.
+final class Engine: ObservableObject {
+    @Published var config: Config { didSet { configChanged() } }
+    @Published private(set) var trusted = AXIsProcessTrusted()
+    @Published private(set) var padCount = 0
+    @Published private(set) var padSize = CGSize(width: 156, height: 96)
+    let liveFingers = LiveFingers()
+    @Published private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
+
+    let pointer = Pointer()
+    private let hud = HUD()
+    private let screenshots = ScreenshotPanel(library: ScreenshotLibrary())
+    private let typingPause = 0.5
+
+    // Shared with the trackpad and event threads.
+    private let lock = NSLock()
+    private var liveConfig: Config
+    private var recognizers: [UnsafeMutableRawPointer: GestureRecognizer] = [:]
+    private var lastFrame = 0.0
+    private var sharesFingers = false
+
+    // Main thread only.
+    private var slideLevel: Double?
+    private var watchdog: Timer?
+    private var permissionTimer: Timer?
+    private var hardwarePort: IONotificationPortRef?
+    private var restart: DispatchWorkItem?
+
+    private static let configKey = "config"
+
+    private let savesConfig: Bool
+
+    /// - Parameter savesConfig: false starts from the defaults and leaves saved settings alone.
+    init(savesConfig: Bool = true) {
+        self.savesConfig = savesConfig
+        let saved = !savesConfig ? nil : UserDefaults.standard.data(forKey: Self.configKey)
+            .flatMap { try? JSONDecoder().decode(Config.self, from: $0) }
+        config = saved ?? Config()
+        liveConfig = saved ?? Config()
+    }
+
+    private func configChanged() {
+        lock.withLock { liveConfig = config }
+        if !config.enabled { cancelGestures() }
+        if savesConfig { screenshots.library.setCollecting(config.collectsScreenshots) }
+        if savesConfig, let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: Self.configKey) }
+    }
+
+    // MARK: Running
+
+    func start() {
+        Multitouch.shared.onFrame = { [weak self] pad, fingers in self?.handle(pad, fingers) }
+        pointer.onPress = { [weak self] in self?.cancelGestures() }
+        screenshots.library.setCollecting(config.collectsScreenshots)
+        restartPads()
+        watchHardware()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.scheduleRestart() }
+
+        checkPermission()
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            self?.checkPermission()
+        }
+    }
+
+    func stop() {
+        Multitouch.shared.stop()
+        pointer.release()
+        pointer.removeTap()
+    }
+
+    private func restartPads() {
+        cancelGestures()
+        lock.withLock { recognizers = [:] }
+        Multitouch.shared.start()
+        padCount = Multitouch.shared.padCount
+    }
+
+    private func scheduleRestart() {
+        restart?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.restartPads() }
+        restart = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    /// Picks up a Magic Trackpad when it connects or disconnects.
+    private func watchHardware() {
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        hardwarePort = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for kind in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var iterator: io_iterator_t = 0
+            let callback: IOServiceMatchingCallback = { context, iterator in
+                Engine.drain(iterator)
+                Unmanaged<Engine>.fromOpaque(context!).takeUnretainedValue().scheduleRestart()
+            }
+            IOServiceAddMatchingNotification(
+                port, kind, IOServiceMatching("AppleMultitouchDevice"), callback, context, &iterator)
+            Self.drain(iterator) // arms the notification
+        }
+    }
+
+    private static func drain(_ iterator: io_iterator_t) {
+        while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
+    }
+
+    // MARK: Permission
+
+    private func checkPermission() {
+        let now = AXIsProcessTrusted()
+        if now != trusted { trusted = now }
+        if now { pointer.installTap() } else if pointer.hasTap { pointer.removeTap() }
+    }
+
+    func askForPermission() {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    func setLaunchesAtLogin(_ on: Bool) {
+        do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() } catch { NSSound.beep() }
+        launchesAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func shareFingers(_ on: Bool) {
+        lock.withLock { sharesFingers = on }
+        if !on { liveFingers.points = [] }
+    }
+
+    // MARK: Gestures
+
+    /// Runs on the trackpad thread.
+    func handle(_ pad: Multitouch.Pad, _ fingers: [Finger], time: Double = Pointer.now) {
+        let (events, holding, shares) = lock.withLock { () -> ([GestureEvent], Bool, Bool) in
+            lastFrame = Pointer.now
+            let config = liveConfig
+            guard config.enabled else { return ([], false, sharesFingers) }
+            var recognizer = recognizers[pad.device] ?? GestureRecognizer()
+            let events = recognizer.process(
+                fingers: fingers, time: time,
+                layout: config.layout(width: pad.width, height: pad.height),
+                isActive: config.active,
+                blocked: { [typingPause] in
+                    CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause
+                })
+            recognizers[pad.device] = recognizer
+            return (events, recognizer.isHolding, sharesFingers)
+        }
+        // Armed here, not on the main thread, because the click can follow within milliseconds.
+        if events.contains(where: { if case .tapped = $0 { true } else { false } }) { pointer.zoneTapped() }
+        if holding { pointer.keepStill() }
+        if !events.isEmpty { DispatchQueue.main.async { self.perform(events, on: pad) } }
+        if shares {
+            let points = fingers.map { CGPoint(x: $0.x, y: $0.y) }
+            DispatchQueue.main.async {
+                let size = CGSize(width: pad.width, height: pad.height)
+                if self.padSize != size { self.padSize = size }
+                if self.liveFingers.points != points { self.liveFingers.points = points }
+            }
+        }
+    }
+
+    private func cancelGestures() {
+        let events = lock.withLock {
+            recognizers.keys.flatMap { key in
+                recognizers[key]!.isHolding ? recognizers[key]!.cancel(fingersDown: true) : []
+            }
+        }
+        if !events.isEmpty { DispatchQueue.main.async { self.perform(events, on: nil) } }
+    }
+
+    private func perform(_ events: [GestureEvent], on pad: Multitouch.Pad?) {
+        for event in events {
+            switch event {
+            case .grabbed:
+                pointer.hold()
+                startWatchdog()
+            case .released:
+                watchdog?.invalidate()
+                pointer.release()
+            case let .tapped(index):
+                guard config.top.indices.contains(index) else { continue }
+                play(.medium, on: pad)
+                if config.top[index].kind == .recentScreenshots { screenshots.toggle() }
+                show(config.top[index].run(), at: .top(index, of: config.top.count))
+            case let .slideBegan(side):
+                let action = config.slide(for: side)
+                slideLevel = action.level
+                if let level = slideLevel {
+                    play(.light, on: pad)
+                    show(action.feedback(level), at: .side(side))
+                } else {
+                    show(Feedback(symbol: "exclamationmark.triangle.fill", text: "Not adjustable"),
+                         at: .top(side == .left ? 0 : 1, of: 2))
+                }
+            case let .slid(side, delta):
+                guard let old = slideLevel else { continue }
+                let action = config.slide(for: side)
+                let new = Level.adjusted(old, by: delta, sensitivity: config.sensitivity)
+                guard new != old, action.set(new) else { continue }
+                slideLevel = new
+                switch Level.tick(from: old, to: new) {
+                case .none: break
+                case .step: play(.light, on: pad)
+                case .end: play(.strong, on: pad)
+                }
+                show(action.feedback(new), at: .side(side))
+            case .slideEnded:
+                slideLevel = nil
+            }
+        }
+    }
+
+    /// Lets go of the pointer if the trackpad goes silent in the middle of a gesture.
+    private func startWatchdog() {
+        watchdog?.invalidate()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self, Pointer.now - lock.withLock({ self.lastFrame }) > 1 else { return }
+            cancelGestures()
+        }
+    }
+
+    private func play(_ haptic: Multitouch.Haptic, on pad: Multitouch.Pad?) {
+        if config.haptics, let pad { Multitouch.shared.play(haptic, on: pad) }
+    }
+
+    private func show(_ feedback: Feedback?, at place: HUD.Place) {
+        if config.showHUD, let feedback { hud.show(feedback, at: place) }
+    }
+}

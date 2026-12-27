@@ -1,0 +1,107 @@
+<h1 align="center">EdgePad</h1>
+
+<p align="center"><b>Put your edges to work.</b><br>
+A free Mac menu bar app that turns the edges of your trackpad into controls.</p>
+
+<p align="center">
+  <a href="docs/launch-film.mp4"><img src="docs/launch-film.webp" width="900" alt="The EdgePad launch film: a finger slides along the edges of a MacBook trackpad to change volume and brightness, then drags a recent screenshot into a chat"></a>
+</p>
+
+<p align="center"><a href="docs/launch-film.mp4">▶ Watch it with sound</a></p>
+
+## What it does
+
+| Edge | Gesture | Default action |
+| --- | --- | --- |
+| Right | Slide up or down | Volume |
+| Left | Slide up or down | Screen brightness |
+| Top, 6 sections | Tap | Mute sound · Mute mic · Play/pause · Screenshot of an area · Mission Control · Recent screenshots |
+
+- **Everything can be changed.** Give any edge another action, use 1 to 6 top sections, and set the size of the edges. A top section can also open an app or run a shortcut from the Shortcuts app.
+- **You feel it.** The trackpad gives a small vibration at each step.
+- **It stays out of the way.** The rest of the trackpad works as usual.
+
+<p align="center"><img src="docs/settings.png" width="420" alt="EdgePad's settings: a drawing of the trackpad with its zones, and sliders for their size and speed"></p>
+
+### Recent screenshots, one tap away
+
+Tap the top right section and your 30 latest screenshots open in the corner of the screen, including the ones you
+only copied to the clipboard. Click one to copy it, drag it into any app, or right-click for more.
+
+## Install
+
+You build EdgePad yourself, which takes one command. You need macOS 14 or later and
+[Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later.
+
+```bash
+git clone https://github.com/AkselSuo/EdgePad.git
+cd EdgePad
+scripts/build.sh --install
+```
+
+This puts EdgePad in your Applications folder and opens it. Then turn it on in **System Settings › Privacy & Security ›
+Accessibility**. EdgePad needs that to press the media and screenshot keys for you, and to stop a tap on an edge from
+also clicking what is under the pointer.
+
+To remove it, quit EdgePad from the menu bar and delete it from Applications.
+
+## How it avoids accidents
+
+- Only a single finger that *lands* on an edge counts. Moving onto an edge or scrolling with two fingers does nothing.
+- Touches within half a second of typing are ignored.
+- Pressing the trackpad down is always a normal click.
+
+## Privacy
+
+EdgePad has no accounts, no tracking and no network code. macOS keeps no clipboard history, so EdgePad saves copied
+screenshots itself while it runs, in `~/Library/Application Support/EdgePad/Screenshots`. They stay on your Mac, for
+7 days and at most 50. It stops collecting them when no section uses Recent screenshots.
+
+## Good to know
+
+- **A macOS update could break it.** Finger positions and brightness come from private Apple frameworks
+  (MultitouchSupport and DisplayServices). That is also why it can't be on the Mac App Store.
+- **It is a personal project.** It was built with [Claude Code](https://claude.com/claude-code) and has only been run on
+  one Mac, a MacBook Pro with macOS 27. If something is off on yours, please open an issue.
+- **Any copied image can show up** among the recent screenshots, because it looks the same to EdgePad.
+
+## Development
+
+| Command | What it does |
+| --- | --- |
+| `swift test` | Tests the gesture and screenshot logic |
+| `scripts/build.sh` | Builds `build/EdgePad.app` |
+| `build/EdgePad.app/Contents/MacOS/EdgePad --selftest` | Plays simulated touches, checks the real volume, brightness and mute, then puts them back |
+| `build/EdgePad.app/Contents/MacOS/EdgePad --snapshot <folder>` | Draws the settings and on-screen messages to PNG files |
+
+`Sources/EdgePadCore` holds the logic that doesn't touch the system, and `Sources/EdgePad` the app itself.
+
+<details>
+<summary><b>How the launch film was made</b></summary>
+<br>
+
+The film is code too. `launch/` draws every frame in 3D with [three.js](https://threejs.org), and each frame is the
+average of 48 to 192 passes with slightly shifted lens and lights. That gives it real background blur, soft shadows and
+motion blur.
+
+- `film.js`: the shots, words and timing
+- `laptop.js`, `figures.js`, `slack.js`, `screen.js`: the MacBook and what is on its screen
+- `lens.js`: the camera and the lighting
+- `audio/`: the prompt for the song, made with ElevenLabs, and the mix that makes it react to the picture
+- `render.swift`: renders the parts and joins them
+
+The wallpaper, app icons, song and other pictures in `launch/assets/` and `launch/audio/takes/` are not included, so the
+film won't render from a fresh copy without adding your own. `swift keys.swift assets/keys` draws the symbols on the keys.
+
+`showcase/` is an earlier, interactive 3D page. Run `python3 -m http.server 8765` in that folder and open
+<http://localhost:8765>.
+
+</details>
+
+## License
+
+The code is under the [MIT License](LICENSE): use it, change it, make it yours. The line icons in the film are from
+[Lucide](https://lucide.dev) (ISC License).
+
+EdgePad is not affiliated with Apple or Slack. Their names, logos and designs belong to them and are not covered by
+the license.
