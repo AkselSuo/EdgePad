@@ -82,7 +82,7 @@ function cover(c, image, x, y, w, h) { const k = Math.max(w / image.width, h / i
 function drawShelf(c, { open, cards, hover = 0, taken = 0 }) {
   const { x, y, w, h } = SHELF, k = 0.84 + 0.16 * open, r = 40; if (open < 0.01) return;
   c.save(); c.globalAlpha = Math.min(1, open * 1.5); c.translate(x + w, y + h); c.scale(k, k); c.translate(-x - w, -y - h);
-  c.save(); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 130; c.shadowOffsetY = 50; box(c, x, y, w, h, r, '#16182a'); c.restore();
+  const a = c.globalAlpha; c.save(); c.globalAlpha = 1; c.shadowColor = `rgba(0,0,0,${0.5 * a})`; c.shadowBlur = 130; c.shadowOffsetY = 50; box(c, x, y, w, h, r, `rgba(22,24,42,${a})`); c.restore(); // see glass()
   c.save(); c.beginPath(); c.roundRect(x, y, w, h, r); c.clip(); c.imageSmoothingQuality = 'high'; c.drawImage(ART.blur, 0, 0, SCREEN.w, SCREEN.h); c.fillStyle = 'rgba(24,26,42,.54)'; c.fillRect(x, y, w, h);
   const shine = c.createLinearGradient(x, y, x + w * 0.5, y + h * 0.5); shine.addColorStop(0, 'rgba(255,255,255,.16)'); shine.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = shine; c.fillRect(x, y, w, h);
   let n = 0; for (const card of CARDS) {
@@ -96,9 +96,10 @@ function drawShelf(c, { open, cards, hover = 0, taken = 0 }) {
 }
 
 function glass(c, x, y, w, h, r, dark = 0.72) {
-  c.save();
-  c.shadowColor = 'rgba(0,0,0,.4)'; c.shadowBlur = 40; c.shadowOffsetY = 12;
-  box(c, x, y, w, h, r, `rgba(30,30,36,${dark})`);
+  const k = c.globalAlpha; if (k <= 0) return; // WebKit draws a shape with a shadow at full strength whatever globalAlpha says, so the fade goes into the colours
+  c.save(); c.globalAlpha = 1;
+  c.shadowColor = `rgba(0,0,0,${0.4 * k})`; c.shadowBlur = 40; c.shadowOffsetY = 12;
+  box(c, x, y, w, h, r, `rgba(30,30,36,${dark * k})`);
   c.restore();
   c.lineWidth = 1.5;
   box(c, x, y, w, h, r, null, 'rgba(255,255,255,.22)');

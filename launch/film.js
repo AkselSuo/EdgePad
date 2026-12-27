@@ -42,12 +42,12 @@ function camAt(a, b, k) {
   r.at = a.at.map((v, i) => mix(v, (b.at ?? a.at)[i], k)); const f = a.focus ?? a.at, g = b.focus ?? b.at ?? f; r.focus = f.map((v, i) => mix(v, g[i], k)); return r;
 }
 /** One unbroken camera move through several set-ups: [seconds, set-up, how long before and after it the turn is spread]. The camera never
- *  stops at a set-up; its speed changes gradually from one leg to the next. `drift` is the change per second it already has when the move begins. */
+ *  stops at a set-up; its speed changes gradually from one leg to the next. At 0 seconds it is exactly at the first set-up, already moving by `drift` a second. */
 function glide(stops, drift, t) {
   const flat = c => [...c.at, ...c.focus, c.az, c.el, c.lens, Math.log(c.h)], soft = (x, w) => { if (x <= -w) return 0; if (x >= w) return x; const v = (x + w) / (2 * w); return 2 * w * v ** 4 * (v * v - 3 * v + 2.5); };
-  const all = stops.map(([at, c, w]) => ({ at, w, c: flat(c) })), first = all[0].c.map((v, i) => v - drift[i] * all[0].at), legs = all.map((a, n) => n < all.length - 1 ? a.c.map((v, i) => (all[n + 1].c[i] - v) / (all[n + 1].at - a.at)) : a.c.map(() => 0));
+  const start = flat(stops[0][1]), all = stops.map(([at, c, w], n) => ({ at, w, c: n ? flat(c) : start.map((v, i) => v + drift[i] * at) })), legs = all.map((a, n) => n < all.length - 1 ? a.c.map((v, i) => (all[n + 1].c[i] - v) / (all[n + 1].at - a.at)) : a.c.map(() => 0));
   // Every stop bends the path: the speed after it minus the speed before it, spread over its time
-  const r = first.map((v, i) => all.reduce((sum, a, n) => sum + (legs[n][i] - (n ? legs[n - 1][i] : drift[i])) * soft(t - a.at, a.w), all[0].c[i] - drift[i] * all[0].at + drift[i] * t));
+  const r = start.map((v, i) => all.reduce((sum, a, n) => sum + (legs[n][i] - (n ? legs[n - 1][i] : drift[i])) * soft(t - a.at, a.w), v + drift[i] * t));
   return { at: r.slice(0, 3), focus: r.slice(3, 6), az: r[6], el: r[7], lens: r[8], h: Math.exp(r[9]), fov: stops[0][1].fov, sx: 0, sy: 0 };
 }
 const base = () => ({ lid: 0, light: 0, laptop: 1, floor: 1, key: 0.6, sky: 0.25, env: 1.35, turn: 0, exposure: 1, fade: 1, zones: { lines: 0, icons: 0, glow: {} }, keys: 1, screen: { dim: 0, muted: false, micoff: false } });
@@ -177,7 +177,7 @@ function outlined(word, x, y, size, t, leave, shown) {
 function words(t) {
   for (const [from, to, x, y, size, lines, o = {}] of WORDS) {
     if (t < from || t > to) continue; const leave = clamp(1 - ramp(t, to - 0.35, to)); type(size, 500); c2.textBaseline = 'alphabetic'; c2.textAlign = 'left'; let n = 0;
-    if (o.scrim) { const k = ramp(t, from - 0.2, from + 0.6) * leave, g = c2.createLinearGradient(0, HEIGHT, 0, HEIGHT * 0.52); for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgba(8,9,10,${0.86 * k * Math.pow(1 - smooth(i / 10), 1)})`); c2.globalAlpha = 1; c2.fillStyle = g; c2.fillRect(0, 0, WIDTH, HEIGHT); }
+    if (o.scrim) { const k = ramp(t, from, from + 0.7) * leave, g = c2.createLinearGradient(0, HEIGHT, 0, HEIGHT * 0.52); for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgba(8,9,10,${0.86 * k * Math.pow(1 - smooth(i / 10), 1)})`); c2.globalAlpha = 1; c2.fillStyle = g; c2.fillRect(0, 0, WIDTH, HEIGHT); }
     lines.forEach((line, row) => {
       const total = c2.measureText(line).width; let px = x * WIDTH - (o.center ? total / 2 : 0); const py = y * HEIGHT + row * size * 1.08 * U;
       for (const word of line.split(' ')) { const k = out(t, from + n * 0.07, from + n * 0.07 + 0.8); c2.globalAlpha = clamp(k * 1.1) * leave; const g = c2.createLinearGradient(0, py - size * U * 0.8, 0, py + size * U * 0.25); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#c4c7d2'); c2.fillStyle = g; if (word === o.outline) outlined(word, px, py + (1 - k) * 26 * U, size * U, t - o.turns, leave, clamp(k * 1.1)); else c2.fillText(word, px, py + (1 - k) * 26 * U); px += c2.measureText(word + ' ').width; n++; }
