@@ -3,7 +3,8 @@ import Foundation
 import ObjectiveC
 
 /// The built-in keyboard's backlight, through the private CoreBrightness framework. It lights
-/// all keys at once. Changes are never saved, and the old level comes back after each touch.
+/// all keys at once. A pulse is never saved, and the old level comes back after each touch. Only
+/// `keep` changes the level for good, when a side edge is set to keyboard brightness.
 /// Main thread only.
 final class KeyboardLight {
     static let shared = KeyboardLight()

@@ -17,7 +17,7 @@ A free Mac menu bar app that turns the edges of your trackpad into controls.</p>
 | Left | Slide up or down | Screen brightness |
 | Top or bottom, 6 buttons | Tap, or drag and let go | Mute sound · Mute mic · Play/pause · Screenshot of an area · Mission Control · Recent screenshots |
 
-- **Everything can be changed.** Give any edge another action, use 1 to 6 toolbar buttons, move the toolbar to the
+- **Everything can be changed.** Give any edge another action, such as microphone level or keyboard brightness, use 1 to 6 toolbar buttons, move the toolbar to the
   bottom edge, and set the size of the edges. A button can also open an app or run a shortcut from the Shortcuts app.
 - **You see it.** The toolbar shows its buttons on the screen, and the sides show the level while you slide.
 - **You feel it.** The trackpad gives a small vibration at each step. The keyboard backlight can pulse along too, if you
@@ -79,7 +79,7 @@ screenshots itself while it runs, in `~/Library/Application Support/EdgePad/Scre
 - **A macOS update could break it.** Finger positions, brightness and the keyboard backlight come from private Apple
   frameworks (MultitouchSupport, DisplayServices and CoreBrightness). That is also why it can't be on the Mac App Store.
 - **It is a personal project.** It was built with [Claude Code](https://claude.com/claude-code) and has only been run on
-  one Mac, a MacBook Pro with macOS 27. If something is off on yours, please open an issue.
+  a couple of MacBook Pros, with macOS 15 and 27. If something is off on yours, please open an issue.
 - **Any copied image can show up** among the recent screenshots, because it looks the same to EdgePad.
 
 ## Development
