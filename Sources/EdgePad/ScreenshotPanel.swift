@@ -220,15 +220,24 @@ private struct GlassCard: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        // Liquid Glass needs the macOS 26 SDK (Swift 6.2) to compile at all.
+        #if compiler(>=6.2)
         if #available(macOS 26, *) {
             content.clipShape(shape).glassEffect(.regular, in: shape)
         } else {
-            content
-                .background(.regularMaterial, in: shape)
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(.primary.opacity(0.12)))
-                .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+            material(content, shape)
         }
+        #else
+        material(content, shape)
+        #endif
+    }
+
+    private func material(_ content: Content, _ shape: RoundedRectangle) -> some View {
+        content
+            .background(.regularMaterial, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.primary.opacity(0.12)))
+            .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
     }
 }
 
