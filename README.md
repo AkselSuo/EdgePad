@@ -15,10 +15,11 @@ A free Mac menu bar app that turns the edges of your trackpad into controls.</p>
 | --- | --- | --- |
 | Right | Slide up or down | Volume |
 | Left | Slide up or down | Screen brightness |
-| Top, 6 sections | Tap, or drag and let go | Mute sound · Mute mic · Play/pause · Screenshot of an area · Mission Control · Recent screenshots |
+| Top or bottom, 6 buttons | Tap, or drag and let go | Mute sound · Mute mic · Play/pause · Screenshot of an area · Mission Control · Recent screenshots |
 
-- **Everything can be changed.** Give any edge another action, use 1 to 6 top sections, and set the size of the edges. A top section can also open an app or run a shortcut from the Shortcuts app.
-- **You see it.** The top edge shows its buttons as a toolbar, and the sides show the level while you slide.
+- **Everything can be changed.** Give any edge another action, use 1 to 6 toolbar buttons, move the toolbar to the
+  bottom edge, and set the size of the edges. A button can also open an app or run a shortcut from the Shortcuts app.
+- **You see it.** The toolbar shows its buttons on the screen, and the sides show the level while you slide.
 - **You feel it.** The trackpad gives a small vibration at each step. The keyboard backlight can pulse along too, if you
   turn that on in settings.
 - **It stays out of the way.** The rest of the trackpad works as usual.
@@ -30,12 +31,12 @@ A free Mac menu bar app that turns the edges of your trackpad into controls.</p>
 <p align="center"><img src="docs/toolbar.png" width="460" alt="The toolbar with six buttons. Recent screenshots is highlighted, with its name above it"></p>
 
 Rest a finger on the top edge and its buttons appear at the bottom of the screen. Drag along the edge to move the
-highlight, and let go to use that button. Changed your mind? Slide down off the edge before you let go. If you already
-know where a button is, just tap it.
+highlight, and let go to use that button. Changed your mind? Slide off the edge, into the trackpad, before you let go. If
+you already know where a button is, just tap it.
 
 ### Recent screenshots, one tap away
 
-Tap the top right section and your 30 latest screenshots open in the corner of the screen, including the ones you
+Tap the last button and your 30 latest screenshots open in the corner of the screen, including the ones you
 only copied to the clipboard. Click one to copy it, drag it into any app, or right-click for more.
 
 Hold Shift and click to pick several. Drag one of them and they all collapse into a folder that you can drop into a chat,
@@ -62,14 +63,16 @@ To remove it, quit EdgePad from the menu bar and delete it from Applications.
 
 - Only a single finger that *lands* on an edge counts. Moving onto an edge or scrolling with two fingers does nothing.
 - Touches within half a second of typing are ignored.
-- Typing with a hand resting on the top edge does nothing, and neither does a very quick sideways swipe there.
+- Big touches are taken for palms and ignored, from 14 mm across. A fingertip is about 7 to 10 mm. Settings show the size
+  of every touch live, so you can find the limit that fits your hands.
+- Typing with a hand resting on the toolbar does nothing, and neither does a very quick sideways swipe there.
 - Pressing the trackpad down is always a normal click.
 
 ## Privacy
 
 EdgePad has no accounts, no tracking and no network code. macOS keeps no clipboard history, so EdgePad saves copied
 screenshots itself while it runs, in `~/Library/Application Support/EdgePad/Screenshots`. They stay on your Mac, for
-7 days and at most 50. It stops collecting them when no section uses Recent screenshots.
+7 days and at most 50. It stops collecting them when no button uses Recent screenshots.
 
 ## Good to know
 

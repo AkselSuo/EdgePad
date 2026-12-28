@@ -29,6 +29,8 @@ public struct TapAction: Codable, Equatable, Sendable {
 
 public struct Config: Codable, Equatable, Sendable {
     public static let topRange = 1...6
+    /// Touch widths in mm. A fingertip is about 7 to 10. The upper end turns palm detection off.
+    public static let palmRange = 10.0...30.0
 
     public var enabled = true
     public var left = SlideAction.brightness
@@ -37,8 +39,10 @@ public struct Config: Codable, Equatable, Sendable {
         TapAction(.muteSound), TapAction(.muteMic), TapAction(.playPause),
         TapAction(.screenshotArea), TapAction(.missionControl), TapAction(.recentScreenshots),
     ]
+    public var toolbarEdge = ToolbarEdge.top
     public var sideWidth = 13.0
     public var topHeight = 14.0
+    public var palmSize = 14.0
     public var sensitivity = 1.25
     public var haptics = true
     public var display = Display.toolbar
@@ -59,8 +63,10 @@ public struct Config: Codable, Equatable, Sendable {
         left = value(.left, left)
         right = value(.right, right)
         top = value(.top, top)
+        toolbarEdge = value(.toolbarEdge, toolbarEdge)
         sideWidth = value(.sideWidth, sideWidth)
         topHeight = value(.topHeight, topHeight)
+        palmSize = value(.palmSize, palmSize)
         sensitivity = value(.sensitivity, sensitivity)
         haptics = value(.haptics, haptics)
         let hidden = try? decoder.container(keyedBy: OldKeys.self).decodeIfPresent(Bool.self, forKey: .showHUD) == false
@@ -75,8 +81,12 @@ public struct Config: Codable, Equatable, Sendable {
     }
 
     public func layout(width: Double, height: Double) -> PadLayout {
-        PadLayout(width: width, height: height, sideWidth: sideWidth, topHeight: topHeight, topCount: top.count)
+        PadLayout(
+            width: width, height: height, sideWidth: sideWidth, topHeight: topHeight, topCount: top.count, toolbarEdge: toolbarEdge)
     }
+
+    /// Touches at least this wide are palms. Nil when they are not looked for.
+    public var palmLimit: Double? { palmSize < Self.palmRange.upperBound ? palmSize : nil }
 
     /// Keeps only the parts of a hit that have something to do.
     public func active(_ hit: Hit) -> Hit? {

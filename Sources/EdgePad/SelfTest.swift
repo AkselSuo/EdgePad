@@ -129,6 +129,38 @@ enum SelfTest {
         check("sliding down from a corner puts the toolbar away", cornerShown && engine.toolbar.frame == nil)
         lift(); wait(0.1)
         if let bright { Brightness.set(bright) }
+
+        // The same toolbar on the bottom edge.
+        engine.config.toolbarEdge = .bottom
+        for step in 0...20 { hold(20 + Double(step) * 5.5, 5, for: 0.02) }
+        check("bottom toolbar follows the finger", engine.toolbar.model.lit == 2 && engine.toolbar.frame != nil)
+        lift(); wait(0.2)
+        check("and acts when it lifts", Audio.isMuted(.output) != mutedBefore)
+        Audio.setMuted(mutedBefore, .output)
+        if let levelBefore, !mutedBefore { Audio.setLevel(levelBefore, .output) }
+        wait(1)
+        hold(120, 92, for: 0.4)
+        check("the top edge is ordinary then", engine.toolbar.frame == nil)
+        lift(); wait(0.1)
+
+        // A palm that lands small, moves, and then turns out to be big.
+        let start = Brightness.level
+        func press(_ y: Double, _ size: Double) {
+            time += 0.01
+            engine.handle(pad, [Finger(id: 1, x: 3, y: y, size: size)], time: time)
+            wait(0.02)
+        }
+        let direction = (start ?? 0) > 0.5 ? -1.0 : 1.0
+        for step in 0...10 { press(50 + direction * Double(step), 9) }
+        let moved = Brightness.level
+        press(50 + direction * 11, 22)
+        check("a palm puts the level back and hides the bar", start != nil && moved != start
+            && abs((Brightness.level ?? -1) - (start ?? -2)) < 0.02 && engine.hud.showing == nil)
+        for step in 0...10 { press(50 - direction * Double(step), 22) }
+        check("and changes nothing after that", abs((Brightness.level ?? -1) - (start ?? -2)) < 0.02)
+        lift(); wait(0.1)
+        if let bright { Brightness.set(bright) }
+        engine.config.toolbarEdge = .top
         engine.config.display = .none
 
         if let keyboard = engine.keyboard {
@@ -345,17 +377,26 @@ enum SelfTest {
         }
         let engine = Engine(savesConfig: false)
         write(SettingsView(engine: engine).background(Color(nsColor: .windowBackgroundColor)), "settings")
+        engine.config.toolbarEdge = .bottom
+        engine.liveTouches.all = [
+            .init(finger: Finger(id: 1, x: 60, y: 45, size: 9), isPalm: false),
+            .init(finger: Finger(id: 2, x: 146, y: 40, size: 24), isPalm: true),
+        ]
+        write(SettingsView(engine: engine).background(Color(nsColor: .windowBackgroundColor)), "settings-bottom")
         write(HUDView(feedback: SlideAction.volume.feedback(0.6)).padding(20), "slide", size: CGSize(width: 92, height: 256))
         let fingers = LiveFingers()
-        func bar(_ name: String, _ lit: Int?, _ labelled: Int, at point: CGPoint, pressed: Bool = false, _ feedback: Feedback? = nil) {
+        func bar(_ name: String, _ lit: Int?, _ labelled: Int, at point: CGPoint, pressed: Bool = false, _ feedback: Feedback? = nil, config: Config = Config()) {
             fingers.points = [point]
-            write(ToolbarView(config: Config(), padSize: CGSize(width: 156, height: 96), lit: lit, labelled: labelled,
+            write(ToolbarView(config: config, padSize: CGSize(width: 156, height: 96), lit: lit, labelled: labelled,
                               pressed: pressed, feedback: feedback, finger: fingers)
                 .padding(Toolbar.margin).background(Color(red: 0.2, green: 0.25, blue: 0.5)), name, size: Toolbar.size)
         }
         bar("bar-drag", 3, 3, at: CGPoint(x: 92, y: 88))
         bar("bar-end", 5, 5, at: CGPoint(x: 146, y: 88))
         bar("bar-tap", 0, 0, at: CGPoint(x: 13, y: 88), pressed: true, Feedback(symbol: "speaker.slash.fill", text: "Sound muted"))
+        var bottom = Config()
+        bottom.toolbarEdge = .bottom
+        bar("bar-bottom", 3, 3, at: CGPoint(x: 92, y: 6), config: bottom)
         bar("bar-cancel", nil, 2, at: CGPoint(x: 65, y: 70))
         let longest = "Allow EdgePad in Accessibility"
         write(HUDView(feedback: Feedback(symbol: "hand.raised.fill", text: longest)), "message",

@@ -2,10 +2,16 @@ import AppKit
 import EdgePadCore
 import ServiceManagement
 
-/// Finger positions in millimetres, updated only while settings are open. Separate from the
-/// engine so that a moving finger redraws the dots and not the whole window.
+/// Finger positions in millimetres. Separate from the engine and the toolbar's model so that a
+/// moving finger redraws only what follows it.
 final class LiveFingers: ObservableObject {
     @Published var points: [CGPoint] = []
+}
+
+/// Every touch and its size, updated only while settings are open.
+final class LiveTouches: ObservableObject {
+    struct Touch: Equatable { var finger: Finger, isPalm: Bool }
+    @Published var all: [Touch] = []
 }
 
 /// Connects touches to gestures, gestures to actions, and holds the settings.
@@ -14,7 +20,7 @@ final class Engine: ObservableObject {
     @Published private(set) var trusted = AXIsProcessTrusted()
     @Published private(set) var padCount = 0
     @Published private(set) var padSize = CGSize(width: 156, height: 96)
-    let liveFingers = LiveFingers()
+    let liveTouches = LiveTouches()
     @Published private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
     let pointer = Pointer()
@@ -34,6 +40,7 @@ final class Engine: ObservableObject {
 
     // Main thread only.
     private var slideLevel: Double?
+    private var slideStart: Double?
     private var watchdog: Timer?
     private var permissionTimer: Timer?
     private var hardwarePort: IONotificationPortRef?
@@ -142,43 +149,44 @@ final class Engine: ObservableObject {
 
     func shareFingers(_ on: Bool) {
         lock.withLock { sharesFingers = on }
-        if !on { liveFingers.points = [] }
+        if !on { liveTouches.all = [] }
     }
 
     // MARK: Gestures
 
     /// Runs on the trackpad thread.
     func handle(_ pad: Multitouch.Pad, _ fingers: [Finger], time: Double = Pointer.now) {
-        let (events, holding, shares, showsToolbar) = lock.withLock { () -> ([GestureEvent], Bool, Bool, Bool) in
+        let (events, held, palms, shares, showsToolbar) = lock.withLock { () -> ([GestureEvent], Int?, Set<Int>, Bool, Bool) in
             lastFrame = Pointer.now
             let config = liveConfig
-            guard config.enabled else { return ([], false, sharesFingers, false) }
+            guard config.enabled else { return ([], nil, [], sharesFingers, false) }
             var recognizer = recognizers[pad.device] ?? GestureRecognizer()
             let events = recognizer.process(
                 fingers: fingers, time: time,
                 layout: config.layout(width: pad.width, height: pad.height),
+                palmLimit: config.palmLimit,
                 isActive: config.active,
                 blocked: { [typingPause] in
                     CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause
                 })
             recognizers[pad.device] = recognizer
-            return (events, recognizer.isHolding, sharesFingers, config.display == .toolbar)
+            return (events, recognizer.held, recognizer.palms, sharesFingers, config.display == .toolbar)
         }
         // Only a quick tap can also click. Armed here, not on the main thread, because the click can follow within milliseconds.
         if events.contains(where: { if case .tapped = $0 { true } else { false } }) { pointer.zoneTapped() }
-        if holding { pointer.keepStill() }
+        if held != nil { pointer.keepStill() }
         if !events.isEmpty { DispatchQueue.main.async { self.perform(events, on: pad) } }
-        if showsToolbar, holding, let finger = fingers.first {
+        if showsToolbar, let held, let finger = fingers.first(where: { $0.id == held }) {
             DispatchQueue.main.async {
                 self.toolbar.track(CGPoint(x: finger.x, y: finger.y), padSize: CGSize(width: pad.width, height: pad.height))
             }
         }
         if shares {
-            let points = fingers.map { CGPoint(x: $0.x, y: $0.y) }
+            let touches = fingers.map { LiveTouches.Touch(finger: $0, isPalm: palms.contains($0.id)) }
             DispatchQueue.main.async {
                 let size = CGSize(width: pad.width, height: pad.height)
                 if self.padSize != size { self.padSize = size }
-                if self.liveFingers.points != points { self.liveFingers.points = points }
+                if self.liveTouches.all != touches { self.liveTouches.all = touches }
             }
         }
     }
@@ -208,7 +216,7 @@ final class Engine: ObservableObject {
                 if config.display == .toolbar { toolbar.choose(index) }
                 if config.display == .messages, let index, config.top.indices.contains(index) {
                     let action = config.top[index]
-                    hud.show(Feedback(symbol: action.kind.symbol, text: action.title), at: .top(index, of: config.top.count))
+                    hud.show(Feedback(symbol: action.kind.symbol, text: action.title), at: .section(index, of: config.top.count, config.toolbarEdge))
                 }
             case let .tapped(index), let .chosen(index):
                 guard config.top.indices.contains(index) else { continue }
@@ -221,19 +229,20 @@ final class Engine: ObservableObject {
                 if config.display == .toolbar, feedback != nil || !takesPicture {
                     toolbar.press(index, feedback)
                 } else {
-                    show(feedback, at: .top(index, of: config.top.count))
+                    show(feedback, at: .section(index, of: config.top.count, config.toolbarEdge))
                 }
             case let .slideBegan(side):
                 toolbar.hide()
                 let action = config.slide(for: side)
                 slideLevel = action.level
+                slideStart = slideLevel
                 if let level = slideLevel {
                     play(.light, on: pad)
                     show(action.feedback(level), at: .side(side))
                     if config.keyboardLight { keyboard?.follow(level) }
                 } else {
                     let failed = Feedback(symbol: "exclamationmark.triangle.fill", text: "Not adjustable")
-                    show(failed, at: .top(side == .left ? 0 : 1, of: 2))
+                    show(failed, at: .section(side == .left ? 0 : 1, of: 2, .top))
                 }
             case let .slid(side, delta):
                 guard let old = slideLevel else { continue }
@@ -249,6 +258,11 @@ final class Engine: ObservableObject {
                 case .end: play(.strong, on: pad)
                 }
                 show(action.feedback(new), at: .side(side))
+            case let .slideUndone(side):
+                if let slideStart, slideStart != slideLevel { _ = config.slide(for: side).set(slideStart) }
+                hud.vanish()
+                slideLevel = nil
+                keyboard?.restore(after: 0)
             case .slideEnded:
                 slideLevel = nil
                 keyboard?.restore(after: 0.3)

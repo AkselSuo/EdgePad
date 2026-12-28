@@ -6,7 +6,8 @@ import SwiftUI
 final class HUD {
     enum Place: Equatable {
         case side(Side)
-        case top(Int, of: Int)
+        /// Above or below the matching part of the screen, like the toolbar on the trackpad.
+        case section(Int, of: Int, ToolbarEdge)
     }
 
     fileprivate final class Model: ObservableObject {
@@ -37,12 +38,12 @@ final class HUD {
             frame = CGRect(
                 x: side == .left ? area.minX + 16 : area.maxX - 16 - size.width,
                 y: area.midY - size.height / 2, width: size.width, height: size.height)
-        case let .top(index, count):
+        case let .section(index, count, edge):
             let size = CGSize(width: Self.messageWidth(feedback.text), height: 44)
             let center = area.minX + area.width * (Double(index) + 0.5) / Double(count)
             frame = CGRect(
                 x: min(max(center - size.width / 2, area.minX + 16), area.maxX - 16 - size.width),
-                y: area.maxY - 12 - size.height, width: size.width, height: size.height)
+                y: edge == .top ? area.maxY - 12 - size.height : area.minY + 12, width: size.width, height: size.height)
         }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.alphaValue = 1
@@ -57,6 +58,12 @@ final class HUD {
         }
         hide = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+
+    /// Gone at once, because what it says is no longer true.
+    func vanish() {
+        hide?.cancel()
+        panel?.orderOut(nil)
     }
 
     /// Measured from the text, because the view itself updates only after this frame.

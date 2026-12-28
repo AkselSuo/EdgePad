@@ -21,9 +21,16 @@ struct SettingsView: View {
             Form {
                 Section { zoneSettings }
                 Section("Zones") {
-                    Stepper("Top sections: \(engine.config.top.count)", value: topCount, in: Config.topRange)
-                    slider("Top edge depth", $engine.config.topHeight, 5...20, "\(Int(engine.config.topHeight)) mm")
+                    Picker("Toolbar", selection: $engine.config.toolbarEdge) {
+                        Text("Top edge").tag(ToolbarEdge.top)
+                        Text("Bottom edge").tag(ToolbarEdge.bottom)
+                    }
+                    .pickerStyle(.segmented)
+                    Stepper("Toolbar buttons: \(engine.config.top.count)", value: topCount, in: Config.topRange)
+                    slider("Toolbar depth", $engine.config.topHeight, 5...20, "\(Int(engine.config.topHeight)) mm")
                     slider("Side edge width", $engine.config.sideWidth, 5...20, "\(Int(engine.config.sideWidth)) mm")
+                    slider("Ignore palms from", $engine.config.palmSize, Config.palmRange,
+                           engine.config.palmLimit == nil ? "Off" : "\(Int(engine.config.palmSize)) mm")
                     slider("Slide speed", $engine.config.sensitivity, 0.5...2.5,
                            "\(Int(engine.config.sensitivity * 100)) %")
                 }
@@ -87,7 +94,7 @@ struct SettingsView: View {
                 ForEach(SlideAction.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
             }
         case let .top(index) where engine.config.top.indices.contains(index):
-            Picker("Tap on top section \(index + 1)", selection: $engine.config.top[index].kind) {
+            Picker("Toolbar button \(index + 1)", selection: $engine.config.top[index].kind) {
                 ForEach(TapAction.Kind.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
             }
             .onChange(of: engine.config.top[index].kind) { engine.config.top[index].value = "" }
@@ -151,14 +158,15 @@ private struct PadView: View {
                     zone(.side(.right), config.right.symbol, config.right == .none, "Right edge: \(config.right.title)")
                         .frame(width: side)
                 }
-                .padding(.top, top)
+                .padding(config.toolbarEdge == .top ? .top : .bottom, top)
 
                 HStack(spacing: 0) {
                     ForEach(Array(config.top.enumerated()), id: \.offset) { index, action in
-                        zone(.top(index), action.kind.symbol, !action.isReady, "Top section \(index + 1): \(action.title)")
+                        zone(.top(index), action.kind.symbol, !action.isReady, "Toolbar button \(index + 1): \(action.title)")
                             .frame(width: sectionWidth, height: top)
                     }
                 }
+                .frame(maxHeight: .infinity, alignment: config.toolbarEdge == .top ? .top : .bottom)
 
                 Text(caption)
                     .font(.callout)
@@ -166,7 +174,7 @@ private struct PadView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
 
-                FingerDots(fingers: engine.liveFingers, scale: scale)
+                FingerDots(touches: engine.liveTouches, scale: scale)
             }
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.2)))
@@ -203,16 +211,27 @@ private struct PadView: View {
     }
 }
 
+/// Every touch at its real size, with that size next to it. Palms are orange.
 private struct FingerDots: View {
-    @ObservedObject var fingers: LiveFingers
+    @ObservedObject var touches: LiveTouches
     let scale: Double
 
     var body: some View {
         Canvas { context, size in
-            for point in fingers.points {
-                let center = CGPoint(x: point.x * scale, y: size.height - point.y * scale)
-                let dot = CGRect(x: center.x - 13, y: center.y - 13, width: 26, height: 26)
-                context.fill(Path(ellipseIn: dot), with: .color(.accentColor.opacity(0.6)))
+            for touch in touches.all {
+                let finger = touch.finger, radius = max(finger.size, 7) * scale / 2
+                let center = CGPoint(x: finger.x * scale, y: size.height - finger.y * scale)
+                let dot = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+                context.fill(Path(ellipseIn: dot), with: .color((touch.isPalm ? Color.orange : .accentColor).opacity(0.6)))
+                guard finger.size > 0 else { continue }
+                let text = context.resolve(Text(touch.isPalm ? "Palm, \(Int(finger.size)) mm" : "\(Int(finger.size)) mm").font(.caption))
+                let half = text.measure(in: size).width / 2 + 6
+                let above = center.y - radius - 12
+                let place = CGPoint(
+                    x: min(max(center.x, half + 4), size.width - half - 4), y: above > 12 ? above : center.y + radius + 12)
+                let plate = CGRect(x: place.x - half, y: place.y - 9, width: 2 * half, height: 18)
+                context.fill(Path(roundedRect: plate, cornerRadius: 5), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.85)))
+                context.draw(text, at: place)
             }
         }
         .allowsHitTesting(false)

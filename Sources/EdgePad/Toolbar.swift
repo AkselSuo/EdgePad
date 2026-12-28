@@ -1,7 +1,7 @@
 import EdgePadCore
 import SwiftUI
 
-/// The buttons of the top edge, shown at the bottom of the screen while a finger is on them.
+/// The buttons of the top or bottom edge, shown at the bottom of the screen while a finger is on them.
 /// The side edges show a level bar instead, see `HUD`. Main thread only.
 final class Toolbar {
     static let restDelay = 0.16
@@ -50,7 +50,7 @@ final class Toolbar {
         if finger.points != [point] { finger.points = [point] }
     }
 
-    /// The finger moves along the top edge. Nil when letting go would do nothing.
+    /// The finger moves along the edge. Nil when letting go would do nothing.
     func choose(_ index: Int?) {
         light(index)
         show()
@@ -183,7 +183,8 @@ struct ToolbarView: View {
             .overlay {
                 FingerGlow(finger: finger) { point, size in
                     CGPoint(x: point.x / padSize.width * size.width,
-                            y: (padSize.height - point.y) / config.topHeight * size.height)
+                            y: (config.toolbarEdge == .top ? (padSize.height - point.y) / config.topHeight
+                                : 1 - point.y / config.topHeight) * size.height)
                 }
             }
             .clipShape(shape)

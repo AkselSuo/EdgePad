@@ -9,6 +9,14 @@ private struct Pad {
     var time = 0.0
     var config: Config?
     var blocked = false
+    var layout = EdgePadCoreTests.layout
+    var palmLimit: Double?
+
+    /// One frame with touches of a given size.
+    mutating func touches(_ fingers: Finger..., after dt: Double = 0.01) -> [GestureEvent] {
+        time += dt
+        return recognizer.process(fingers: fingers, time: time, layout: layout, palmLimit: palmLimit)
+    }
 
     mutating func frame(_ points: (Double, Double)..., after dt: Double = 0.01) -> [GestureEvent] {
         time += dt
@@ -192,6 +200,105 @@ private struct Pad {
     }
 }
 
+@Suite struct BottomToolbarTests {
+    private var pad: Pad {
+        var pad = Pad()
+        pad.layout.toolbarEdge = .bottom
+        return pad
+    }
+
+    @Test func sectionsAreAtTheBottomAndNotAtTheTop() {
+        #expect(pad.layout.hit(x: 78, y: 4)?.top == 2)
+        #expect(pad.layout.hit(x: 78, y: 92) == nil)
+        #expect(pad.layout.hit(x: 154, y: 2) == Hit(top: 4, side: .right))
+        #expect(pad.layout.hit(x: 154, y: 94) == Hit(side: .right))
+    }
+    @Test func tapDragAndLetGo() {
+        var tap = pad
+        #expect(tap.frame((78, 4)) == [.grabbed(2)])
+        #expect(tap.frame() == [.tapped(2), .released])
+        var drag = pad
+        _ = drag.frame((20, 4))
+        #expect(drag.frame((25, 4)) == [.choosing(0)])
+        #expect(drag.frame((40, 5), after: 0.3) == [.choosing(1)])
+        #expect(drag.frame() == [.chosen(1), .released])
+    }
+    @Test func movingUpIsPointingAndLeavingUpwardsCancels() {
+        var up = pad
+        _ = up.frame((78, 4))
+        #expect(up.frame((78, 8), after: 0.3) == [.released])
+        var leave = pad
+        _ = leave.frame((78, 4)); _ = leave.frame((84, 4))
+        #expect(leave.frame((84, 16), after: 0.3) == []) // a small stray keeps it
+        #expect(leave.frame((84, 26)) == [.choosing(nil)])
+        #expect(leave.frame() == [.released])
+    }
+    @Test func cornerStillSlidesTheSide() {
+        var slide = pad
+        _ = slide.frame((154, 2))
+        #expect(slide.frame((154, 6)) == [.slideBegan(.right)])
+    }
+}
+
+@Suite struct PalmTests {
+    private var pad: Pad {
+        var pad = Pad()
+        pad.palmLimit = 14
+        return pad
+    }
+    private func finger(_ x: Double, _ y: Double, id: Int = 1) -> Finger { Finger(id: id, x: x, y: y, size: 9) }
+    private func palm(_ x: Double, _ y: Double, id: Int = 1) -> Finger { Finger(id: id, x: x, y: y, size: 22) }
+
+    @Test func palmOnAnEdgeDoesNothing() {
+        for (x, y) in [(153.0, 40.0), (3, 40), (78, 92)] {
+            var pad = pad
+            #expect(pad.touches(palm(x, y)) == [])
+            #expect(pad.touches(palm(x, y + 3)) == [])
+            #expect(pad.touches() == [])
+        }
+    }
+    @Test func palmThatLandsSmallIsDroppedWithoutATap() {
+        var pad = pad
+        #expect(pad.touches(finger(78, 92)) == [.grabbed(2)])
+        #expect(pad.touches(palm(78, 92)) == [.released])
+        #expect(pad.touches(finger(78, 92)) == []) // it stays a palm while it lifts
+        #expect(pad.touches() == [])
+        #expect(pad.touches(finger(78, 92)) == [.grabbed(2)])
+    }
+    @Test func slideByALandingPalmIsUndone() {
+        var pad = pad
+        _ = pad.touches(finger(153, 40))
+        #expect(pad.touches(finger(153, 44)) == [.slideBegan(.right)])
+        // The slowest real palm took 0.38 s to grow.
+        #expect(pad.touches(palm(153, 45), after: 0.38) == [.slideUndone(.right), .released])
+        #expect(pad.touches() == [])
+    }
+    @Test func fingerThatFlattensDuringALongSlideKeepsSliding() {
+        var pad = pad
+        _ = pad.touches(finger(153, 40)); _ = pad.touches(finger(153, 44))
+        guard case .slid? = pad.touches(palm(153, 50), after: 0.6).first else { Issue.record("slide stopped"); return }
+        #expect(pad.touches() == [.slideEnded(.right), .released])
+    }
+    @Test func fingerWorksWhileAPalmRestsButNotRightBesideIt() {
+        var far = pad
+        _ = far.touches(palm(153, 20))
+        #expect(far.touches(palm(153, 20), finger(20, 92, id: 2)) == [.grabbed(0)])
+        #expect(far.touches(palm(153, 20)) == [.tapped(0), .released])
+        var beside = pad
+        _ = beside.touches(palm(153, 20))
+        #expect(beside.touches(palm(153, 20), finger(153, 40, id: 2)) == [])
+        #expect(beside.touches(palm(153, 20), finger(153, 46, id: 2)) == [])
+    }
+    @Test func nothingIsAPalmWhenTurnedOff() {
+        var pad = pad; pad.palmLimit = nil
+        #expect(pad.touches(palm(78, 92)) == [.grabbed(2)])
+        var config = Config()
+        #expect(config.palmLimit == 14)
+        config.palmSize = Config.palmRange.upperBound
+        #expect(config.palmLimit == nil)
+    }
+}
+
 @Suite struct ClickGuardTests {
     @Test func swallowsOnlyTheTapsOwnClick() {
         var clicks = ClickGuard()
@@ -245,6 +352,7 @@ private struct Pad {
         #expect(config.top == [TapAction(.openApp, value: "/A.app")])
         #expect(config.sideWidth == 9 && config.topHeight == 11 && config.sensitivity == 2)
         #expect(config.display == .toolbar && !config.keyboardLight)
+        #expect(config.toolbarEdge == .top && config.palmSize == Config().palmSize)
     }
 
     @Test func hiddenMessagesStayHiddenAfterAnUpdate() throws {
@@ -256,6 +364,9 @@ private struct Pad {
         var config = Config()
         config.display = .messages
         config.keyboardLight = true
+        config.toolbarEdge = .bottom
+        config.palmSize = 18
+        #expect(config.layout(width: 156, height: 96).toolbarEdge == .bottom)
         config.setTopCount(2)
         #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
     }

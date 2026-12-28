@@ -110,8 +110,10 @@ final class Multitouch {
     }
 
     // Layout of one touch record. Undocumented, so check it first if touches look wrong.
+    // Byte 24 holds macOS's guess of which finger it is. It can't tell palms apart: a fingertip
+    // on the rim gets the same number as a palm. Only the size does.
     private enum Record {
-        static let stride = 96, id = 16, state = 20, x = 32, y = 36
+        static let stride = 96, id = 16, state = 20, x = 32, y = 36, majorAxis = 60
         static let touchingStates: ClosedRange<Int32> = 3...4 // making contact, touching
     }
 
@@ -126,7 +128,8 @@ final class Multitouch {
                 fingers.append(Finger(
                     id: Int(record.load(fromByteOffset: Record.id, as: Int32.self)),
                     x: Double(record.load(fromByteOffset: Record.x, as: Float.self)) * pad.width,
-                    y: Double(record.load(fromByteOffset: Record.y, as: Float.self)) * pad.height))
+                    y: Double(record.load(fromByteOffset: Record.y, as: Float.self)) * pad.height,
+                    size: Double(record.load(fromByteOffset: Record.majorAxis, as: Float.self))))
             }
         }
         onFrame?(pad, fingers)
