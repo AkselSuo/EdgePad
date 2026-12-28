@@ -15,6 +15,7 @@ extension SlideAction {
         case .volume: "Volume"
         case .brightness: "Screen brightness"
         case .micLevel: "Microphone level"
+        case .keyboardBrightness: "Keyboard brightness"
         }
     }
 
@@ -24,6 +25,7 @@ extension SlideAction {
         case .volume: "speaker.wave.2.fill"
         case .brightness: "sun.max.fill"
         case .micLevel: "mic.fill"
+        case .keyboardBrightness: "light.max"
         }
     }
 
@@ -33,6 +35,7 @@ extension SlideAction {
         case .volume: Audio.isMuted(.output) ? 0 : Audio.level(.output)
         case .brightness: Brightness.level
         case .micLevel: Audio.isMuted(.input) ? 0 : Audio.level(.input)
+        case .keyboardBrightness: KeyboardLight.shared?.chosen
         }
     }
 
@@ -40,6 +43,7 @@ extension SlideAction {
         switch self {
         case .none: return false
         case .brightness: return Brightness.set(level)
+        case .keyboardBrightness: return KeyboardLight.shared?.keep(level) ?? false
         case .volume, .micLevel:
             let direction: Audio.Direction = self == .volume ? .output : .input
             guard Audio.setLevel(level, direction) else { return false }
@@ -54,6 +58,7 @@ extension SlideAction {
         case .volume: level == 0 ? "speaker.slash.fill" : level < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"
         case .micLevel: level == 0 ? "mic.slash.fill" : "mic.fill"
         case .brightness: level < 0.5 ? "sun.min.fill" : "sun.max.fill"
+        case .keyboardBrightness: level < 0.5 ? "light.min" : "light.max"
         case .none: self.symbol
         }
         return Feedback(symbol: symbol, text: "\(Int((level * 100).rounded()))", level: level)

@@ -90,7 +90,7 @@ struct SettingsView: View {
         case let .side(side):
             Picker("Slide on the \(side.rawValue) edge",
                    selection: side == .left ? $engine.config.left : $engine.config.right) {
-                ForEach(SlideAction.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                ForEach(SlideAction.allCases.filter { $0 != .keyboardBrightness || engine.keyboard != nil }, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
             }
         case let .top(index) where engine.config.top.indices.contains(index):
             Picker("Toolbar button \(index + 1)", selection: $engine.config.top[index].kind) {

@@ -6,6 +6,8 @@ import ObjectiveC
 /// all keys at once. Changes are never saved, and the old level comes back after each touch.
 /// Main thread only.
 final class KeyboardLight {
+    static let shared = KeyboardLight()
+
     private typealias Get = @convention(c) (NSObject, Selector, UInt64) -> Float
     private typealias Ask = @convention(c) (NSObject, Selector, UInt64) -> Bool
     private typealias Set = @convention(c) (NSObject, Selector, Float, Int32, Bool, UInt64) -> Bool
@@ -44,9 +46,21 @@ final class KeyboardLight {
         return unsafeBitCast(client.method(for: ask), to: Ask.self)(client, ask, keyboard)
     }
 
-    private func set(_ level: Double, fade: Int32) {
+    @discardableResult
+    private func set(_ level: Double, fade: Int32, commit: Bool = false) -> Bool {
         let set = NSSelectorFromString("setBrightness:fadeSpeed:commit:forKeyboard:")
-        _ = unsafeBitCast(client.method(for: set), to: Set.self)(client, set, Float(level), fade, false, keyboard)
+        return unsafeBitCast(client.method(for: set), to: Set.self)(client, set, Float(level), fade, commit, keyboard)
+    }
+
+    /// The level outside of a pulse.
+    var chosen: Double { original ?? level }
+
+    /// A level the user picked. It stays, so a waiting pulse has nothing to give back.
+    @discardableResult
+    func keep(_ level: Double) -> Bool {
+        giveBack?.cancel()
+        original = nil
+        return set(level, fade: 80, commit: true)
     }
 
     /// Remembers the level to go back to. During a pulse that is still the level from before it.
