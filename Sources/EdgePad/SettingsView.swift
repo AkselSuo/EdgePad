@@ -49,10 +49,9 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .scrollDisabled(true)
         }
-        .frame(width: 560)
-        .fixedSize(horizontal: false, vertical: true)
+        // As tall as the screen allows; the options under the trackpad scroll.
+        .frame(width: 560, height: min(960, (NSScreen.main?.visibleFrame.height ?? 800) - 40))
         .task { shortcuts = await Self.loadShortcuts() }
     }
 
