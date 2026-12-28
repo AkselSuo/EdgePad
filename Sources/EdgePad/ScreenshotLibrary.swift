@@ -19,6 +19,8 @@ final class ScreenshotLibrary: ObservableObject {
     private var isCollecting = false
     private var isShowing = false
     private var lastChange = -1
+    /// What Spotlight found last. Main thread only.
+    private var elsewhere: [Screenshot] = []
 
     init(
         pasteboard: NSPasteboard = .general,
@@ -44,6 +46,7 @@ final class ScreenshotLibrary: ObservableObject {
         updateTimer()
         if on {
             refresh()
+            searchSpotlight()
             watchSavedFolder()
         } else {
             folderWatch?.cancel()
@@ -102,10 +105,22 @@ final class ScreenshotLibrary: ObservableObject {
     /// The first call makes macOS ask for access to the screenshot folder, usually the Desktop.
     func refresh() {
         checkClipboard()
-        queue.async { [store, savedFolder] in
+        queue.async { [store, savedFolder, elsewhere] in
             let found = Screenshot.recent(
-                store.all(), Self.saved(in: savedFolder), Self.inSpotlight(), limit: Self.limit)
+                store.all(), Self.saved(in: savedFolder),
+                elsewhere.filter { FileManager.default.fileExists(atPath: $0.url.path) }, limit: Self.limit)
             DispatchQueue.main.async { if self.screenshots != found { self.screenshots = found } }
+        }
+    }
+
+    /// Can take seconds, so it stays off the queue that new screenshots wait on.
+    private func searchSpotlight() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let found = Self.inSpotlight()
+            DispatchQueue.main.async {
+                self?.elsewhere = found
+                self?.refresh()
+            }
         }
     }
 
