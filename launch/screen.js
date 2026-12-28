@@ -64,7 +64,7 @@ function makeShots() {
   // The app's own settings window on the desktop, the way macOS takes a picture of an area
   ART.pick = surface(1530, 1020, (c, w, h) => { c.imageSmoothingQuality = 'high'; c.drawImage(ART.wall, 500, 380, 1700, 1133, 0, 0, w, h); const x = 190, y = 78, W = 1150, k = W / 1120, bar = 56; c.save(); c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 110; c.shadowOffsetY = 46; box(c, x, y, W, 1400, 26, '#333334'); c.restore(); c.save(); c.beginPath(); c.roundRect(x, y, W, 1400, 26); c.clip(); c.drawImage(ART.settings, x, y + bar, W, 1556 * k); c.restore();
     ['#ff5f57', '#febc2e', '#28c840'].forEach((color, i) => { c.fillStyle = color; c.beginPath(); c.arc(x + 34 + i * 34, y + 30, 11, 0, 7); c.fill(); }); label(c, 'EdgePad', x + W / 2, y + 31, 24, '#e4e4e6', 700, 'center'); c.lineWidth = 2; box(c, x, y, W, 1400, 26, null, 'rgba(255,255,255,.2)'); });
-  Object.assign(ART, { one: cut(ART.volume, 330, 60, 1500), two: cut(ART.laptop, 420, 20, 1480), three: cut(ART.taps, 240, 40, 1560), four: cut(ART.showcase, 400, 20, 1500), six: cut(ART.logo, 330, 85, 1260) });
+  Object.assign(ART, { one: cut(ART.volume, 330, 60, 1500), two: cut(ART.laptop, 470, 30, 1430), three: cut(ART.taps, 240, 40, 1560), four: cut(ART.showcase, 400, 20, 1500), six: cut(ART.logo, 330, 85, 1260) });
   ART.five = surface(1020, 680, (c, w, h) => { c.fillStyle = '#1f1f24'; c.fillRect(0, 0, w, h); c.fillStyle = '#2a2a31'; c.fillRect(0, 0, w, 62); ['#ff5f57', '#febc2e', '#28c840'].forEach((color, i) => box(c, 26 + i * 32, 21, 20, 20, 10, color)); label(c, 'Config.swift', w / 2, 32, 24, '#d6d6dc', 600, 'center');
     const P = '#fc5fa3', T = '#5dd8ff', N = '#d0bf69', V = '#ffffff', D = '#6c7986'; [[[P, 'public struct '], [T, 'Config'], [V, ': '], [T, 'Codable'], [V, ' {']], [[V, '  '], [P, 'public var '], [V, 'enabled = '], [P, 'true']], [[V, '  '], [P, 'public var '], [V, 'left = '], [T, 'SlideAction'], [V, '.brightness']], [[V, '  '], [P, 'public var '], [V, 'right = '], [T, 'SlideAction'], [V, '.volume']], [[V, '  '], [P, 'public var '], [V, 'top = [']], [[V, '    '], [T, 'TapAction'], [V, '(.muteSound),']], [[V, '    '], [T, 'TapAction'], [V, '(.playPause),']], [[V, '    '], [T, 'TapAction'], [V, '(.recentScreenshots)']], [[V, '  ]']], [[V, '  '], [P, 'public var '], [V, 'sideWidth = '], [N, '13.0']]].forEach((line, i) => { let x = 96; const y = 112 + i * 55; c.font = '500 31px "JetBrains Mono",monospace'; c.textBaseline = 'middle'; c.textAlign = 'right'; c.fillStyle = D; c.fillText(i + 28, 66, y); c.textAlign = 'left'; for (const [color, t] of line) { c.fillStyle = color; c.fillText(t, x, y); x += c.measureText(t).width; } }); });
 }
@@ -73,13 +73,18 @@ function makeShots() {
 
 // EdgePad's panel of recent screenshots, in the bottom right corner
 const SHELF = { x: 1148, y: 297, w: 560, h: 800 };
-const SHOTS_BY_DAY = [['Today', ['one', 'two', 'five']], ['Yesterday', ['pick', 'four']], ['Previous 7 Days', ['three', 'six']]];
+const SHOTS_BY_DAY = [['Today', ['one', 'five', 'two']], ['Yesterday', ['pick', 'four']], ['Previous 7 Days', ['three', 'six']]];
 const CARD = { w: 255, h: 170 }, CARDS = [];
 { let y = SHELF.y + 22; for (const [day, names] of SHOTS_BY_DAY) { CARDS.push({ day, y: y + 16 }); y += 40; names.forEach((name, i) => CARDS.push({ name, x: SHELF.x + 19 + (i % 2) * 267 + CARD.w / 2, y: y + Math.floor(i / 2) * 182 + CARD.h / 2 })); y += Math.ceil(names.length / 2) * 182 + 12; } }
-const PICK_CARD = CARDS.find(k => k.name === 'pick');
+const PICKED = ['pick', 'two', 'four'].map(name => CARDS.find(k => k.name === name)); // the ones that are dragged, the front one first
 function cover(c, image, x, y, w, h) { const k = Math.max(w / image.width, h / image.height), sw = w / k, sh = h / k; c.drawImage(image, (image.width - sw) / 2, (image.height - sh) / 2, sw, sh, x, y, w, h); }
-/** open: 0…1, cards: how far each picture has come in, hover: yesterday's picture is pointed at, taken: it has left. */
-function drawShelf(c, { open, cards, hover = 0, taken = 0 }) {
+/** The outline and tick of a picked picture, whose middle is at x, y. */
+function drawPicked(c, x, y, w, h, grown) {
+  c.lineWidth = 6; c.strokeStyle = '#2f7bff'; c.beginPath(); c.roundRect(x - w / 2 + 3, y - h / 2 + 3, w - 6, h - 6, 15.5); c.stroke(); c.save(); c.translate(x + w / 2 - 28, y - h / 2 + 28); c.scale(0.5 + 0.5 * grown, 0.5 + 0.5 * grown);
+  c.fillStyle = '#2f7bff'; c.beginPath(); c.arc(0, 0, 17, 0, 7); c.fill(); c.lineWidth = 3.4; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(-6.5, 0.5); c.lineTo(-2, 5.5); c.lineTo(6.5, -5); c.stroke(); c.restore();
+}
+/** open: 0…1, cards: how far each picture has come in, picking: Shift is held, picked: how far each one of PICKED is picked, taken: they have left. */
+function drawShelf(c, { open, cards, picking = 0, picked = [], taken = 0 }) {
   const { x, y, w, h } = SHELF, k = 0.84 + 0.16 * open, r = 40; if (open < 0.01) return;
   c.save(); c.globalAlpha = Math.min(1, open * 1.5); c.translate(x + w, y + h); c.scale(k, k); c.translate(-x - w, -y - h);
   const a = c.globalAlpha; c.save(); c.globalAlpha = 1; c.shadowColor = `rgba(0,0,0,${0.5 * a})`; c.shadowBlur = 130; c.shadowOffsetY = 50; box(c, x, y, w, h, r, `rgba(22,24,42,${a})`); c.restore(); // see glass()
@@ -87,8 +92,12 @@ function drawShelf(c, { open, cards, hover = 0, taken = 0 }) {
   const shine = c.createLinearGradient(x, y, x + w * 0.5, y + h * 0.5); shine.addColorStop(0, 'rgba(255,255,255,.16)'); shine.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = shine; c.fillRect(x, y, w, h);
   let n = 0; for (const card of CARDS) {
     if (card.day) { label(c, card.day, x + 28, card.y, 22, 'rgba(255,255,255,.92)', 600); continue; }
-    const shown = Math.max(0, cards[n++]), away = card.name === 'pick' ? taken : 0, grow = (0.8 + 0.2 * shown) * (card.name === 'pick' ? 1 + 0.03 * hover : 1), cw = CARD.w * grow, ch = CARD.h * grow; if (shown < 0.01) continue;
+    const shown = Math.max(0, cards[n++]), chosen = picked[PICKED.indexOf(card)] || 0, away = PICKED.includes(card) ? taken : 0, grow = (0.8 + 0.2 * shown) * (1 - 0.05 * chosen), cw = CARD.w * grow, ch = CARD.h * grow; if (shown < 0.01) continue;
     c.save(); c.globalAlpha *= Math.min(1, shown * 1.4) * (1 - away); c.beginPath(); c.roundRect(card.x - cw / 2, card.y - ch / 2, cw, ch, 18); c.clip(); cover(c, ART[card.name], card.x - cw / 2, card.y - ch / 2, cw, ch); c.restore();
+    if (picking > 0.01 && !away) { // an empty circle on every picture, a tick and an outline on the picked ones
+      const k = Math.min(chosen, 1), mx = card.x + cw / 2 - 28, my = card.y - ch / 2 + 28; c.save(); c.globalAlpha *= picking; c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 10; c.lineWidth = 3; c.strokeStyle = '#fff'; c.beginPath(); c.arc(mx, my, 14, 0, 7); c.stroke(); c.restore();
+      if (k > 0.01) { c.save(); c.globalAlpha *= k; drawPicked(c, card.x, card.y, cw, ch, chosen); c.restore(); }
+    }
     if (away) box(c, card.x - CARD.w / 2, card.y - CARD.h / 2, CARD.w, CARD.h, 18, `rgba(255,255,255,${0.07 * away})`);
   }
   c.restore(); const rim = c.createLinearGradient(x, y, x + w, y + h); rim.addColorStop(0, 'rgba(255,255,255,.75)'); rim.addColorStop(0.35, 'rgba(255,255,255,.14)'); rim.addColorStop(0.7, 'rgba(255,255,255,.1)'); rim.addColorStop(1, 'rgba(255,255,255,.5)'); c.lineWidth = 1.6; c.strokeStyle = rim; c.beginPath(); c.roundRect(x + 0.8, y + 0.8, w - 1.6, h - 1.6, r - 0.8); c.stroke();
@@ -125,6 +134,7 @@ function drawScreen(c, s) {
 
   if (s.slider) drawSlider(c, s.slider);
   if (s.message) drawMessage(c, s.message);
+  if (s.toolbar) drawToolbar(c, s.toolbar);
 
   box(c, w / 2 - 98, -20, 196, 56, 14, '#000'); // camera notch
   if (s.dim > 0) { c.fillStyle = `rgba(0,0,0,${s.dim})`; c.fillRect(0, 0, w, h); }
@@ -139,6 +149,20 @@ function drawSlider(c, { side, level, icon, alpha }) {
   if (level > 0.01) box(c, x + W / 2 - 5, y + 70 + 206 * (1 - level), 10, 206 * level, 5, '#fff');
   drawIcon(c, icon, x + W / 2, y + 312, 34, '#fff');
   c.globalAlpha = 1;
+}
+/** The app's toolbar, larger than life to be readable. at: the lit button, gliding; name: the one whose name is shown; finger: 0…1 along it. */
+const TOOLS = ['Mute sound', 'Mute microphone', 'Play / pause', 'Screenshot of an area', 'Mission Control', 'Recent screenshots'];
+function drawToolbar(c, { at, name, finger, press = 0, alpha }) {
+  if (alpha < 0.01) return; const k = 1.95, W = 380, H = 54, cell = W / 6;
+  c.save(); c.translate(SCREEN.w / 2, SCREEN.h - 34); c.scale(k * (0.94 + 0.06 * alpha), k * (0.94 + 0.06 * alpha)); c.translate(-W / 2, -H);
+  const dark = y => { const g = c.createLinearGradient(0, y, 0, y + H); g.addColorStop(0, `rgba(33,34,43,${0.96 * alpha})`); g.addColorStop(1, `rgba(14,15,20,${0.96 * alpha})`); return g; }; // the fade goes into the colours, see glass()
+  c.save(); c.shadowColor = `rgba(97,105,219,${(0.55 + 0.4 * press) * alpha})`; c.shadowBlur = 90; box(c, 0, 0, W, H, 18, dark(0)); c.restore();
+  c.save(); c.beginPath(); c.roundRect(0, 0, W, H, 18); c.clip(); c.globalAlpha = alpha; const x = at * cell + 5; box(c, x, 5, cell - 10, H - 10, 13, '#6169db'); if (press > 0) box(c, x, 5, cell - 10, H - 10, 13, `rgba(214,217,255,${0.55 * press})`); c.lineWidth = 0.8; box(c, x, 5, cell - 10, H - 10, 13, null, 'rgba(181,186,255,.75)');
+  const fx = finger * W, glow = c.createRadialGradient(fx, H / 2, 0, fx, H / 2, 26); [[0, 'rgba(255,255,255,.4)'], [0.4, 'rgba(255,255,255,.3)'], [0.55, 'rgba(181,186,255,.2)'], [1, 'rgba(181,186,255,0)']].forEach(p => glow.addColorStop(...p)); c.globalAlpha = alpha * (1 - press); c.fillStyle = glow; c.fillRect(0, 0, W, H);
+  TOP_ICONS.forEach((icon, i) => { const lit = Math.max(0, 1 - Math.abs(at - i)); c.globalAlpha = alpha * (0.78 + 0.22 * lit); drawIcon(c, icon, (i + 0.5) * cell, H / 2, 25, `rgb(${181 + 74 * lit},${186 + 69 * lit},255)`, 1.9); }); c.restore();
+  c.globalAlpha = alpha; c.lineWidth = 1; box(c, 0.5, 0.5, W - 1, H - 1, 17.5, null, 'rgba(181,186,255,.45)');
+  c.font = '600 14px Inter,sans-serif'; const w = c.measureText(TOOLS[name]).width + 28, lx = Math.min(Math.max((at + 0.5) * cell - w / 2, 0), W - w); c.globalAlpha = 1; box(c, lx, -42, w, 32, 10, dark(-42)); c.globalAlpha = alpha; box(c, lx + 0.5, -41.5, w - 1, 31, 9.5, null, 'rgba(181,186,255,.3)'); label(c, TOOLS[name], lx + w / 2, -25.5, 14, '#fff', 600, 'center');
+  c.restore();
 }
 function drawMessage(c, { text, icon, section, alpha }) {
   c.font = '600 25px Inter,-apple-system,sans-serif';

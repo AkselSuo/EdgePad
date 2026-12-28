@@ -6,7 +6,7 @@ for (const n in LINE) LINE[n] = new Path2D(LINE[n]);
 const K = 1.35, SLACK = { x: 36, y: 64, w: 1092, h: 1012 }, SW = SLACK.w / K, SH = SLACK.h / K, RAIL = 70, MAIN = 270; // K: how much larger than life it is, to be readable
 const BOX = { x: MAIN + 20, w: SW - MAIN - 40, bottom: SH - 22, h: 116, grow: 78 }; // the message box
 const toScreen = (x, y) => ({ x: SLACK.x + x * K, y: SLACK.y + y * K });
-const THUMB = { ...toScreen(BOX.x + 12, BOX.bottom - BOX.h - BOX.grow + 44), w: 99 * K, h: 66 * K }, SEND = toScreen(BOX.x + BOX.w - 42, BOX.bottom - 21);
+const THUMBS = [0, 1, 2].map(i => ({ ...toScreen(BOX.x + 12 + i * 107, BOX.bottom - BOX.h - BOX.grow + 44), w: 99 * K, h: 66 * K })), SEND = toScreen(BOX.x + BOX.w - 42, BOX.bottom - 21);
 
 function stroke(c, name, x, y, size, color, width = 1.75) { c.save(); c.translate(x - size / 2, y - size / 2); c.scale(size / 24, size / 24); c.strokeStyle = color; c.lineWidth = width * 24 / size * (size / 20); c.lineCap = c.lineJoin = 'round'; c.stroke(LINE[name]); c.restore(); }
 function text(c, t, x, y, size, color, weight = 400, align = 'left') { c.font = `${weight} ${size}px Lato,"Apple Color Emoji",sans-serif`; c.textAlign = align; c.textBaseline = 'alphabetic'; c.fillStyle = color; c.fillText(t, x, y); return c.measureText(t).width; }
@@ -22,20 +22,20 @@ const PEOPLE = { Maya: face(['#f2b06a', '#d8705a'], ['#e9b48f', '#cf8f69'], '#2b
 function avatar(c, name, x, y, size, r) { c.save(); c.beginPath(); c.roundRect(x, y, size, size, r); c.clip(); c.imageSmoothingQuality = 'high'; c.drawImage(PEOPLE[name], x, y, size, size); c.restore(); }
 
 /** One message; returns nothing, `y` is its top. The heights are listed with the messages. */
-function post(c, x, y, { who, time, say, react = [], thread, image }) {
+function post(c, x, y, { who, time, say, react = [], thread, images }) {
   avatar(c, who, x + 20, y + 4, 36, 8); const n = text(c, who, x + 64, y + 17, 15, '#f8f8f8', 900); text(c, time, x + 72 + n, y + 17, 12, '#9a9b9e'); let at = y + 39; if (say) { text(c, say, x + 64, at, 15, '#d1d2d3'); at += 10; }
-  if (image) { const w = text(c, image.name, x + 64, y + 38, 13, '#ababad'); c.fillStyle = '#ababad'; c.beginPath(); c.moveTo(x + 70 + w, y + 31); c.lineTo(x + 78 + w, y + 31); c.lineTo(x + 74 + w, y + 36); c.fill(); c.save(); c.beginPath(); c.roundRect(x + 64, y + 48, 360, 240, 8); c.clip(); c.imageSmoothingQuality = 'high'; c.drawImage(image.art, x + 64, y + 48, 360, 240); c.restore(); c.lineWidth = 1; box(c, x + 64.5, y + 48.5, 359, 239, 8, null, 'rgba(232,232,232,.16)'); }
+  if (images) { const w = text(c, `${images.length} files`, x + 64, y + 38, 13, '#ababad'); c.fillStyle = '#ababad'; c.beginPath(); c.moveTo(x + 70 + w, y + 31); c.lineTo(x + 78 + w, y + 31); c.lineTo(x + 74 + w, y + 36); c.fill(); c.lineWidth = 1; images.forEach((name, i) => { const px = x + 64 + i * 152; c.save(); c.beginPath(); c.roundRect(px, y + 48, 144, 96, 8); c.clip(); c.imageSmoothingQuality = 'high'; cover(c, ART[name], px, y + 48, 144, 96); c.restore(); box(c, px + 0.5, y + 48.5, 143, 95, 8, null, 'rgba(232,232,232,.16)'); }); }
   if (react.length) { let rx = x + 64; for (const [emoji, count, mine] of react) { c.lineWidth = 1; box(c, rx + 0.5, at + 0.5, 43, 23, 12, mine ? 'rgba(29,155,209,.22)' : 'rgba(232,232,232,.07)', mine ? '#1d9bd1' : 'rgba(0,0,0,0)'); text(c, emoji, rx + 8, at + 17, 13.5, '#fff'); text(c, count, rx + 30, at + 16.5, 12, mine ? '#1d9bd1' : '#d1d2d3', 700); rx += 49; } box(c, rx, at + 0.5, 34, 23, 12, 'rgba(232,232,232,.07)'); stroke(c, 'smile-plus', rx + 17, at + 12, 15, '#ababad', 1.5); at += 30; }
   if (thread) { thread.who.forEach((w, i) => avatar(c, w, x + 68 + i * 28, at + 2, 24, 6)); const tx = x + 74 + thread.who.length * 28, tw = text(c, thread.replies, tx, at + 19, 13, '#1d9bd1', 700); text(c, thread.last, tx + tw + 8, at + 19, 13, '#9a9b9e'); }
 }
 const TALK = [
   { h: 60, who: 'Maya', time: '8:55 AM', say: 'Morning! The landing page copy is ready for a look' },
   { h: 118, who: 'Jonas', time: '9:12 AM', say: 'New build is up. The edges feel great now', react: [['🎉', 3, true], ['🚀', 2]], thread: { who: ['Maya', 'Sam'], replies: '4 replies', last: 'Last reply today at 9:20 AM' } },
-  { h: 92, who: 'Maya', time: '9:38 AM', say: 'Do you still have the settings screenshot from yesterday?', react: [['👀', 1]] },
+  { h: 92, who: 'Maya', time: '9:38 AM', say: 'Can you send me the latest screenshots?', react: [['👀', 1]] },
   { h: 60, who: 'Jonas', time: '9:40 AM', say: 'yes please, for the launch page 🙏' },
 ];
-/** over: a file is held above it, attach: the box makes room, thumb: the picture is in the box, press: the button is down, sent: 0…1. */
-function drawSlack(c, { over = 0, attach = 0, thumb = false, press = 0, sent = 0 }) {
+/** over: a file is held above it, attach: the box makes room, thumbs: how many pictures are in the box, press: the button is down, sent: 0…1. */
+function drawSlack(c, { over = 0, attach = 0, thumbs = 0, press = 0, sent = 0 }) {
   c.save(); c.translate(SLACK.x, SLACK.y); c.scale(K, K); const w = SW, h = SH, R = 11, soft = 'rgba(255,255,255,.72)';
   c.save(); c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 150; c.shadowOffsetY = 60; box(c, 0, 0, w, h, R, '#1a1d21'); c.restore(); c.save(); c.beginPath(); c.roundRect(0, 0, w, h, R); c.clip();
   const purple = c.createLinearGradient(0, 0, 200, h); purple.addColorStop(0, '#3a1140'); purple.addColorStop(1, '#260a2b'); c.fillStyle = purple; c.fillRect(0, 0, w, h);
@@ -56,17 +56,17 @@ function drawSlack(c, { over = 0, attach = 0, thumb = false, press = 0, sent = 0
   c.lineWidth = 1; box(c, w - 168.5, 51.5, 76, 28, 8, null, rule); ['Maya', 'Jonas', 'Sam'].forEach((n, i) => avatar(c, n, w - 164 + i * 15, 56, 20, 5)); text(c, '3', w - 107, 70.5, 13, '#d1d2d3', 700); box(c, w - 84.5, 51.5, 34, 28, 8, null, rule); stroke(c, 'headphones', w - 67, 66, 16, '#d1d2d3'); stroke(c, 'ellipsis', w - 28, 66, 17, '#d1d2d3', 2.4);
   let tx = MAIN + 20; [['message-circle', 'Messages', true], ['layers', 'Canvas'], ['file-text', 'Files']].forEach(([icon, name, on]) => { stroke(c, icon, tx + 8, 101, 15, on ? '#f8f8f8' : '#ababad'); const tw = text(c, name, tx + 20, 105.5, 13, on ? '#f8f8f8' : '#ababad', on ? 900 : 700); if (on) { c.fillStyle = '#f8f8f8'; c.fillRect(tx, 117, tw + 22, 2); } tx += tw + 42; }); stroke(c, 'plus', tx + 2, 101, 15, '#ababad'); c.fillStyle = rule; c.fillRect(MAIN, 119, w, 1);
   // The talk sits right above the message box, and what is new pushes it up
-  const open = attach * (1 - sent), top = BOX.bottom - BOX.h - BOX.grow * open, shift = 306 * sent; c.save(); c.beginPath(); c.rect(MAIN, 120, w, top - 126); c.clip(); let y = top - 14 - shift; if (sent > 0) { c.globalAlpha = Math.min(1, sent * 1.6); post(c, MAIN, y, { who: 'Sam', time: '9:41 AM', image: { name: 'Screenshot 2026-12-27 at 16.24.08.png', art: ART.pick } }); c.globalAlpha = 1; }
+  const open = attach * (1 - sent), top = BOX.bottom - BOX.h - BOX.grow * open, shift = 164 * sent; c.save(); c.beginPath(); c.rect(MAIN, 120, w, top - 126); c.clip(); let y = top - 14 - shift; if (sent > 0) { c.globalAlpha = Math.min(1, sent * 1.6); post(c, MAIN, y, { who: 'Sam', time: '9:41 AM', images: PICKED.map(p => p.name) }); c.globalAlpha = 1; }
   for (let i = TALK.length - 1; i >= 0; i--) { y -= TALK[i].h; if (y > -40) post(c, MAIN, y, TALK[i]); } y -= 16; c.fillStyle = rule; c.fillRect(MAIN, y, w, 1); c.lineWidth = 1; box(c, (MAIN + w) / 2 - 38, y - 13.5, 76, 27, 14, '#1a1d21', rule); text(c, 'Today', (MAIN + w) / 2 - 6, y + 4.5, 13, '#d1d2d3', 700, 'center'); stroke(c, 'chevron-down', (MAIN + w) / 2 + 24, y, 11, '#d1d2d3', 2); c.restore();
   // The message box
   const { x: bx, w: bw, bottom } = BOX, dim = '#ababad', low = bottom - 21; c.lineWidth = 1; box(c, bx + 0.5, top + 0.5, bw - 1, bottom - top - 1, 8, '#222529', 'rgba(232,232,232,.32)'); c.save(); c.beginPath(); c.roundRect(bx + 1, top + 1, bw - 2, 37, [7, 7, 0, 0]); c.fillStyle = 'rgba(255,255,255,.035)'; c.fill(); c.restore();
   let ix = bx + 20; for (const icon of ['bold', 'italic', 'strikethrough', '|', 'link', 'list-ordered', 'list', '|', 'text-quote', 'code', 'square-slash']) { if (icon === '|') { c.fillStyle = rule; c.fillRect(ix - 5, top + 11, 1, 17); ix += 11; } else { stroke(c, icon, ix, top + 19.5, 15, '#8d8e92', 1.8); ix += 28; } }
   const left = Math.max(0, 1 - sent / 0.3); // what the box still shows of the message that is leaving it
-  text(c, 'Message #launch', bx + 13, top + 59 + (thumb ? 73 * open : 0), 15, '#8d8e92');
-  if (thumb && left > 0) { const px = bx + 12, py = top + 44; c.globalAlpha = left; c.save(); c.beginPath(); c.roundRect(px, py, 99, 66, 8); c.clip(); c.imageSmoothingQuality = 'high'; c.drawImage(ART.pick, px, py, 99, 66); c.restore(); box(c, px + 0.5, py + 0.5, 98, 65, 8, null, 'rgba(232,232,232,.3)'); c.globalAlpha = 1; }
+  text(c, 'Message #launch', bx + 13, top + 59 + 73 * open, 15, '#8d8e92');
+  if (left > 0) for (let i = 0; i < thumbs; i++) { const px = bx + 12 + i * 107, py = top + 44; c.globalAlpha = left; c.save(); c.beginPath(); c.roundRect(px, py, 99, 66, 8); c.clip(); c.imageSmoothingQuality = 'high'; cover(c, ART[PICKED[i].name], px, py, 99, 66); c.restore(); box(c, px + 0.5, py + 0.5, 98, 65, 8, null, 'rgba(232,232,232,.3)'); c.globalAlpha = 1; }
   box(c, bx + 9, low - 13, 26, 26, 13, 'rgba(232,232,232,.1)'); stroke(c, 'plus', bx + 22, low, 15, dim, 2); ['case-sensitive', 'smile', 'at-sign', '|', 'video', 'mic', '|', 'square-slash'].reduce((px, icon) => { if (icon === '|') { c.fillStyle = rule; c.fillRect(px - 5, low - 9, 1, 18); return px + 11; } stroke(c, icon, px, low, 17, dim, 1.7); return px + 29; }, bx + 51);
   const send = (line, bar) => { stroke(c, 'send-horizontal', bx + bw - 45, low, 16, line, 1.9); c.fillStyle = bar; c.fillRect(bx + bw - 28, low - 8, 1, 16); stroke(c, 'chevron-down', bx + bw - 18, low, 12, line, 2); }; send('#6b6d72', rule);
-  if (thumb && left > 0) { c.globalAlpha = left; box(c, bx + bw - 65, low - 14, 57, 28, 5, `rgb(${10 * press},${122 + 28 * press},${90 + 22 * press})`); send('#fff', 'rgba(255,255,255,.4)'); c.globalAlpha = 1; }
+  if (thumbs && left > 0) { c.globalAlpha = left; box(c, bx + bw - 65, low - 14, 57, 28, 5, `rgb(${10 * press},${122 + 28 * press},${90 + 22 * press})`); send('#fff', 'rgba(255,255,255,.4)'); c.globalAlpha = 1; }
   // Held above it, a file makes Slack cover the channel and offer to take it
   if (over > 0.01) { c.globalAlpha = 0.93 * over; c.fillStyle = '#15181c'; c.fillRect(MAIN, 40, w, h); c.globalAlpha = over; c.lineWidth = 2; box(c, MAIN + 10, 50, w - MAIN - 20, h - 60, 10, 'rgba(29,155,209,.08)', '#1d9bd1'); const mx = (MAIN + w) / 2; text(c, 'Upload to #launch', mx, h * 0.665, 24, '#f8f8f8', 900, 'center'); text(c, 'Hold Shift to send immediately', mx, h * 0.665 + 27, 15, '#ababad', 400, 'center'); c.globalAlpha = 1; }
   c.restore(); c.lineWidth = 1; box(c, 0.5, 0.5, w - 1, h - 1, R, null, 'rgba(255,255,255,.2)'); c.restore();

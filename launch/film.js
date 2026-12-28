@@ -4,7 +4,7 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { Darkroom, samples, disc, studio } from './lens.js';
 import { buildLaptop, backlight, onLid, onScreen, PAD_Z, W, D } from './laptop.js';
-import { buildFigures, drawZones, drawMark, PX } from './figures.js';
+import { buildFigures, drawZones, drawMark, PX, FOLDER } from './figures.js';
 
 const query = new URLSearchParams(location.search), WIDTH = +(query.get('w') || 1920), HEIGHT = Math.round(WIDTH * 9 / 16), PASSES = +(query.get('n') || 48);
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b), mix = (a, b, t) => a + (b - a) * t;
@@ -20,7 +20,7 @@ renderer.setPixelRatio(1); renderer.setSize(WIDTH, HEIGHT, false); renderer.shad
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(); scene.environment = studio(renderer);
 await Promise.all(['500 60px Inter', '600 60px Inter', '400 20px Inter', '400 20px "JetBrains Mono"', '500 31px "JetBrains Mono"', '400 15px Lato', '700 15px Lato', '900 15px Lato'].map(f => document.fonts.load(f)));
 if (!['400', '700', '900'].every(w => document.fonts.check(`${w} 15px Lato`))) throw new Error('Slack\u2019s typeface did not load');
-await loadAssets(); const laptop = buildLaptop(), figures = buildFigures(); scene.add(laptop.root, figures.touch); laptop.lid.add(figures.card, figures.arrow);
+await loadAssets(); const laptop = buildLaptop(), figures = buildFigures(); scene.add(laptop.root, figures.touch); laptop.lid.add(...figures.cards.map(k => k.group), figures.back, figures.front, figures.arrow);
 scene.add(figures.zoneSheet); // not part of the laptop, which leaves it behind at the end
 
 const pool = new THREE.CanvasTexture(surface(512, 512, (c, w) => { const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); for (let i = 0; i <= 16; i++) { const k = i / 16, a = Math.round(255 * Math.pow(1 - smooth(k), 2.4)); g.addColorStop(k, `rgb(${a},${a},${a})`); } c.fillStyle = g; c.fillRect(0, 0, w, w); }));
@@ -52,6 +52,10 @@ function glide(stops, drift, t) {
 }
 const base = () => ({ lid: 0, light: 0, laptop: 1, floor: 1, key: 0.6, sky: 0.25, env: 1.35, turn: 0, exposure: 1, fade: 1, zones: { lines: 0, icons: 0, glow: {} }, keys: 1, screen: { dim: 0, muted: false, micoff: false } });
 
+// The finger that slides along the six keys: where it is in millimetres, which button is lit, and how lit each one is
+const slideX = t => mix(-65, 65, mix(ramp(t, 0.72, 2.32), clamp((t - 0.72) / 1.6), 0.45)), CROSS = [1, 2, 3, 4, 5].map(i => { let t = 0.6; while (slideX(t) < i * 26 - 78) t += 0.002; return t; });
+const slideAt = t => CROSS.reduce((sum, at) => sum + out(t, at, at + 0.2), 0), slideNear = t => [0, 1, 2, 3, 4, 5].map(i => Math.min(i ? ramp(t, CROSS[i - 1] - 0.02, CROSS[i - 1] + 0.06) : 1, i < 5 ? 1 - ramp(t, CROSS[i] - 0.01, CROSS[i] + 0.12) : 1));
+
 const SHOTS = [
   { at: 0, play(s, t) { // One shot: light travels along the closed laptop, it opens, and the camera lifts over the front edge and settles on the trackpad
     const slide = camAt({ at: [-0.9, -0.04, D / 2 - 0.05], az: -36, el: 7, h: 0.95, fov: 22, lens: 0.03, sx: 0, sy: -0.42 }, { at: [-0.45, -0.04, D / 2 - 0.05], az: -27, el: 10, h: 1.3, fov: 22, lens: 0.03, sx: 0, sy: -0.42 }, smooth(t / 5) * 1.1);
@@ -80,23 +84,32 @@ const SHOTS = [
     s.turn = mix(0.25, -0.2, t / 3); s.key = 0.5; s.zones = { lines: 1, icons: 1, glow: {}, names: {} };
     for (let i = 0; i < 6; i++) { const at = 0.5 + i * 0.25; s.zones.glow[i] = Math.min(ramp(t, at - 0.02, at + 0.05), 1 - 0.72 * ramp(t, at + 0.3, at + 0.75)) * 0.95; s.zones.names[i] = out(t, at - 0.01, at + 0.35); if (t > at - 0.13 && t < at + 0.12) s.touch = { x: (i - 2.5) * 26, y: 41, z: 0.004, show: span(t, at - 0.13, at + 0.12, 0.07) * 0.8, ring: clamp((t - at) / 0.12), size: 0.75, lamp: 0.2 }; }
   } },
-  { at: 19, play(s, t) { // Close in on the quick key, up to the screen, and yesterday's screenshot into Slack: one move, no cut
-    const LID = 112, spot = (x, y) => onScreen(x, y, LID), quick = 2.5 * 26 * PX; s.lid = LID; s.light = 0.85; s.turn = -0.2;
-    const pad = { at: [0.22, 0, PAD_Z - 0.2], az: 13, el: 36, h: 1.0, fov: 26, lens: 0.026, focus: [quick, 0, PAD_Z - 0.41] }, key = { at: [0.5, 0, PAD_Z - 0.36], az: 13.5, el: 38, h: 0.62, lens: 0.02, focus: [quick, 0, PAD_Z - 0.43] };
-    const shelf = { at: spot(1215, 800), az: 8, el: 17, h: 1.3, lens: 0.03, focus: spot(1330, 800) }, slack = { at: spot(760, 815), az: -6, el: 17, h: 1.24, lens: 0.024, focus: spot(640, 850) }, whole = { at: spot(655, 735), az: -12, el: 18, h: 1.62, lens: 0.018, focus: spot(620, 720) };
-    s.cam = glide([[0.3, pad, 0.3], [0.86, key, 0.42], [2.35, shelf, 0.6], [3.95, slack, 0.7], [6.6, whole, 0.6]], [0.0613, 0, 0, 0, 0, 0, -1.2, -0.267, 0, 0.0027], t);
-    // The key lights up from inside while everything round it steps back
-    const press = Math.min(ramp(t, 0.42, 0.5), 1 - ramp(t, 1.35, 2.05)), beat = press * (0.86 + 0.14 * Math.cos((t - 0.5) * 9) * Math.exp(-(t - 0.5) * 3)), names = 1 - ramp(t, 0, 0.35), back = ramp(t, 0.05, 0.45);
-    s.zones = { lines: 1 - 0.55 * back, icons: 1 - 0.65 * back, glow: {}, names: {}, hot: { 5: clamp(beat) } }; for (let i = 0; i < 6; i++) { s.zones.glow[i] = i === 5 ? 0.266 + 0.25 * back : 0.266 * names; s.zones.names[i] = i === 5 ? 1 : names; }
-    s.key = mix(0.5, 0.26, press); s.env = mix(1.35, 0.95, press); s.bloom = 1 + 2.4 * press; s.touch = { x: 65, y: 41, z: 0.004, show: span(t, 0.2, 0.62, 0.12) * 0.7, ring: clamp((t - 0.46) / 0.5), wide: 2.1, size: 0.62, lamp: 1.6 };
-    // The panel springs open, the picture is picked up, carried over and dropped, and the panel goes
-    const shut = ramp(t, 4.15, 4.7); s.screen.shelf = { open: spring(t, 1.2, 0.95) * (1 - shut), cards: [0, 1, 2, 3, 4, 5, 6].map(i => spring(t, 1.34 + i * 0.05, 1)), hover: span(t, 2.2, 2.9, 0.2), taken: t >= 2.62 ? 1 : 0 };
-    const go = mix(ramp(t, 2.7, 3.95), smooth(ramp(t, 2.6, 4.05)), 0.2), land = ramp(t, 3.88, 4.06), lift = ramp(t, 2.6, 2.85) * (1 - land), drop = { x: THUMB.x + THUMB.w / 2, y: THUMB.y + THUMB.h / 2 }, x = mix(PICK_CARD.x, drop.x, go), y = mix(PICK_CARD.y, drop.y, go) - Math.sin(go * Math.PI) * 46;
-    s.card = { x, y, lift, size: mix(1.03 + 0.05 * lift, THUMB.w / CARD.w, ramp(t, 3.3, 4.02)), tilt: Math.sin(go * Math.PI) * 0.06, show: t >= 2.62 && t < 4.06 };
-    const come = ramp(t, 1.65, 2.5), leave = ramp(t, 4.08, 4.7), grip = { x: x + 34 * (1 - 0.5 * go), y: y + 18 * (1 - 0.4 * go) }; s.arrow = { x: mix(mix(1560, grip.x, come), SEND.x + 3, leave), y: mix(mix(1010, grip.y, come), SEND.y + 5, leave), size: 1 - 0.1 * Math.max(ramp(t, 2.52, 2.64) * (1 - land), span(t, 4.72, 4.94, 0.09)), show: span(t, 1.6, 5.9, 0.25) };
-    s.screen.slack = { over: ramp(t, 3.05, 3.35) * (1 - ramp(t, 3.92, 4.2)), attach: ramp(t, 3.5, 3.86), thumb: t >= 4.06, press: span(t, 4.72, 4.94, 0.09), sent: smooth(1 - Math.pow(1 - clamp((t - 4.8) / 1.1), 1.6)) };
+  { at: 19, play(s, t) { // A finger slides along the keys, the toolbar on the screen follows, and letting go opens the screenshots. Three are picked and go into Slack as one folder. One move, no cut
+    const LID = 112, spot = (x, y) => onScreen(x, y, LID), quick = 2.5 * 26 * PX, fx = slideX(t), near = slideNear(t); s.lid = LID; s.light = 0.85; s.turn = -0.2;
+    const pad = { at: [0.22, 0, PAD_Z - 0.2], az: 13, el: 36, h: 1.0, fov: 26, lens: 0.026, focus: [quick, 0, PAD_Z - 0.41] }, both = { at: [0.06, 0.1, -0.27], az: 7, el: 35, h: 2.12, lens: 0.012, focus: [0, 0.05, -0.7] };
+    const shelf = { at: spot(1290, 800), az: 7, el: 17, h: 1.32, lens: 0.02, focus: spot(1330, 765) }, slack = { at: spot(770, 885), az: -5, el: 17, h: 1.3, lens: 0.02, focus: spot(680, 850) }, whole = { at: spot(660, 850), az: -11, el: 18, h: 1.42, lens: 0.016, focus: spot(660, 800) };
+    s.cam = glide([[0.35, pad, 0.35], [1.24, both, 0.56], [2.2, { ...both, az: 5.5, h: 2.06 }, 0.3], [3.75, shelf, 0.72], [4.6, { ...shelf, at: spot(1240, 806), az: 5.5 }, 0.5], [6.3, slack, 0.8], [8.7, whole, 0.7]], [0.0613, 0, 0, 0, 0, 0, -1.2, -0.267, 0, 0.0027], t);
+    // The key under the finger is lit from inside, the others step back
+    const down = ramp(t, 0.4, 0.5), press = Math.min(ramp(t, 2.44, 2.52), 1 - ramp(t, 2.75, 3.4)), names = 1 - ramp(t, 0, 0.35), back = ramp(t, 0.1, 0.5), gone = ramp(t, 2.8, 3.4);
+    s.zones = { lines: 1 - 0.45 * back, icons: 1 - 0.45 * back, glow: {}, names: {}, hot: {} }; for (let i = 0; i < 6; i++) { s.zones.glow[i] = 0.266 * (1 - back); s.zones.names[i] = names; s.zones.hot[i] = down * near[i] * (1 - gone); }
+    s.key = mix(0.5, 0.3, down); s.env = mix(1.35, 1.05, down); s.bloom = 1 + 1.1 * down * (1 - gone) + 1.2 * press; s.keys = 1 + 0.8 * press;
+    s.touch = { x: fx, y: 41, z: 0.004, show: span(t, 0.3, 2.56, 0.12) * 0.75, ring: clamp((t - 2.47) / 0.5), wide: 2.1, size: 0.62, lamp: 1.4 };
+    s.screen.toolbar = { at: slideAt(t), name: Math.round(slideAt(t)), finger: (fx + 78) / 156, press: Math.min(ramp(t, 2.44, 2.52), 1 - ramp(t, 2.6, 2.9)), alpha: Math.min(ramp(t, 0.4, 0.62), 1 - ramp(t, 2.72, 2.98)) };
+    // The panel springs open and three pictures are picked, one to a beat
+    const shut = ramp(t, 6.75, 7.3), CLICKS = [4.5, 3.5, 4.0], grab = 4.86, [tl, tr] = [PICKED[1], PICKED[2]], over = k => ({ x: k.x + 34, y: k.y + 26 }); s.screen.shelf = { open: spring(t, 2.56, 0.95) * (1 - shut), cards: [0, 1, 2, 3, 4, 5, 6].map(i => spring(t, 2.68 + i * 0.045, 1)), picking: ramp(t, 3.2, 3.42), picked: CLICKS.map(at => spring(t, at, 1.5)), taken: t >= grab ? 1 : 0 };
+    // They gather in a folder at the pointer, which carries it over; there it opens, and every picture is a file of its own
+    const drop = { x: THUMBS[1].x + THUMBS[1].w / 2, y: THUMBS[1].y + THUMBS[1].h / 2 }, home = over(PICKED[0]), go = mix(ramp(t, 5.0, 6.45), smooth(ramp(t, 4.9, 6.55)), 0.2), x = mix(home.x, drop.x, go), y = mix(home.y, drop.y, go) - Math.sin(go * Math.PI) * 60, form = ramp(t, grab, 5.24), open = ramp(t, 6.46, 6.72), lift = ramp(t, grab, 5.1) * (1 - ramp(t, 6.46, 6.8)), sway = Math.sin(go * Math.PI) * 0.05;
+    s.folder = { x, y: y + 6 * (1 - form), lift, size: (0.6 + 0.4 * spring(t, grab + 0.04, 1.25)) * (1 - 0.3 * open), tilt: sway, show: Math.min(ramp(t, grab + 0.04, 5.12), 1 - open) };
+    s.cards = PICKED.map((from, i) => {
+      const inn = i ? ramp(t, grab + 0.03 * (i - 1), 5.24 + 0.03 * i) : ramp(t, grab, 5.16), off = ramp(t, 6.46 + i * 0.05, 6.86 + i * 0.05), [deg, dx, dy] = FOLDER.tilts[i], to = THUMBS[i], c = Math.cos(sway), n = Math.sin(sway), k = FOLDER.k, ox = (dx * c + dy * n) * k, oy = (dy * c - dx * n) * k;
+      return { x: mix(mix(from.x, x + ox, inn), to.x + to.w / 2, off), y: mix(mix(from.y, y + oy, inn) - (i ? Math.sin(inn * Math.PI) * 24 : 0), to.y + to.h / 2, off), lift: lift * (1 - off), size: mix(mix(0.95, FOLDER.card * k / CARD.w, inn), to.w / CARD.w, off), tilt: (sway - deg * Math.PI / 180) * inn * (1 - off), rim: inn * (1 - off), tick: 1 - ramp(t, grab, grab + 0.2), show: t >= grab && t < 6.86 + i * 0.05 };
+    });
+    // The pointer: in from the right, three clicks, the drag, and on to the send button
+    const legs = [[2.95, 3.44, over(tl)], [3.58, 3.95, over(tr)], [4.08, 4.45, home]], p = legs.reduce((q, [a, b, to]) => ({ x: mix(q.x, to.x, ramp(t, a, b)), y: mix(q.y, to.y, ramp(t, a, b)) }), { x: 1600, y: 940 }), leave = ramp(t, 6.72, 7.36), click = Math.max(...CLICKS.map(at => span(t, at - 0.07, at + 0.13, 0.07)), ramp(t, grab - 0.1, grab) * (1 - ramp(t, 6.44, 6.54)), span(t, 7.4, 7.62, 0.09));
+    s.arrow = { x: mix(t < grab ? p.x : x, SEND.x + 3, leave), y: mix(t < grab ? p.y : y, SEND.y + 5, leave), lift, size: 1 - 0.1 * click, show: span(t, 2.9, 8.7, 0.25) };
+    s.screen.slack = { over: ramp(t, 5.45, 5.75) * (1 - ramp(t, 6.4, 6.62)), attach: ramp(t, 5.95, 6.3), thumbs: s.cards.filter((_, i) => t >= 6.86 + i * 0.05).length, press: span(t, 7.4, 7.62, 0.09), sent: smooth(1 - Math.pow(1 - clamp((t - 7.5) / 1.1), 1.6)) };
   } },
-  { at: 25, play(s, t) { // A finger runs round the edges, the laptop goes, and what is left is the logo
+  { at: 28, play(s, t) { // A finger runs round the edges, the laptop goes, and what is left is the logo
     const go = clamp(mix(t / 1.42, smooth(t / 1.42), 0.45)), a = 85, b = 143, way = go * (2 * a + b), x = way < a ? -71.5 : way < a + b ? -71.5 + way - a : 71.5, y = way < a ? -44 + way : way < a + b ? 41 : 41 - (way - a - b);
     const lit = way < a ? clamp((y + 48) / 82) : way < a + b ? 1 + 6 * (way - a) / b : 7 + clamp((34 - y) / 82), gone = ramp(t, 0.75, 1.5), form = ramp(t, 1.4, 1.72), shrink = ramp(t, 1.45, 2.2), part = ramp(t, 1.95, 2.75);
     s.lid = 112; s.light = 0.85 * (1 - gone); s.laptop = s.floor = 1 - gone; s.key = 0.4; s.env = mix(1.0, 0.8, t / 1.2); s.turn = mix(-0.75, -0.95, t / 1.5); s.keys = 1 - gone;
@@ -107,7 +120,7 @@ const SHOTS = [
     s.bloom = 1 + 2.2 * gone; s.fade = 1 - ramp(t, 4.7, 5.6); s.lockup = { t: t - 2.02, alpha: Math.pow(s.fade, 0.45) };
   } },
 ];
-export const LENGTH = 31;
+export const LENGTH = 34;
 // Stills outside the film, for thumbnails: 100, 101 and so on
 const poster = (at, cam, glow, more = {}) => SHOTS.push({ at, play(s) { Object.assign(s, { lid: 112, light: 0.85, turn: -0.2, key: 0.5, env: 1.3, bloom: 1.35, ...more }); s.cam = { fov: 26, sx: 0, sy: 0, ...cam }; s.zones = { lines: 1, icons: 1, glow }; } });
 const moody = { env: 0.92, key: 0.26, sky: 0.16, turn: -0.12, bloom: 2.3, exposure: 1.08 };
@@ -123,8 +136,9 @@ const WORDS = [
   [8.05, 11.95, 0.0625, 0.87, 76, ['Slide for volume.'], { scrim: true }],
   [12.3, 15.85, 0.0625, 0.42, 76, ['Slide for', 'brightness.'], { sub: 'Right where your\nfinger already is.' }],
   [16.05, 18.95, 0.0625, 0.80, 76, ['Tap for the rest.'], { scrim: true }],
-  [19.45, 21.2, 0.0625, 0.87, 76, ['One tap away.'], { scrim: true }],
-  [21.65, 23.4, 0.0625, 0.87, 76, ['Drag it anywhere.'], { scrim: true }],
+  [19.35, 21.6, 0.0625, 0.87, 76, ['Slide to choose.'], { scrim: true }],
+  [22.05, 23.95, 0.0625, 0.87, 76, ['Shift-click a few.'], { scrim: true }],
+  [24.0, 26.2, 0.0625, 0.87, 76, ['Drag them all at once.'], { scrim: true }],
 ];
 
 // The logo: the mark, and the name that comes out from behind it. Measured here because the mark is part of the scene and the name is not.
@@ -150,8 +164,9 @@ function pose(s, q) {
   seen(laptop.root, s.laptop, 0); laptop.lid.rotation.x = -s.lid * Math.PI / 180; laptop.display.emissiveIntensity = 0.95 * s.light; laptop.lamp.intensity = 0.7 * s.light; laptop.glow.color.setScalar(0.12 + 0.76 * s.keys); backlight.value = s.keys; laptop.well.material.emissiveIntensity = 0.03 + 0.85 * s.keys; laptop.boardRim.emissiveIntensity = 0.006 * s.keys;
   seen(floor, s.floor, 1); seen(mirror, s.floor, 1); mirror.material.uniforms.shift.value.set((q.blur[0] - 0.5) * 0.016, (q.blur[1] - 0.5) * 0.03);
   const f = figures, k = s.touch; f.touch.visible = !!k && k.show > 0; if (k) { f.touch.position.set(k.x * PX, k.z, PAD_Z - k.y * PX); f.touch.scale.setScalar(k.size ?? 1); f.dot.material.opacity = k.show; f.lamp.intensity = 0.02 * k.show * (k.lamp ?? 1); const r = 0.05 + 0.1 * (k.wide ?? 1) * out(k.ring ?? 0, 0, 1); f.ring.visible = !!k.ring; f.ring.scale.setScalar(r); f.ring.material.opacity = (1 - (k.ring ?? 0)) * 0.9; }
-  const c = s.card, a = s.arrow, bright = 0.95 * s.light; f.card.visible = !!c && c.show; if (f.card.visible) { f.card.position.set(...onLid(c.x, c.y, 0.004 + 0.035 * c.lift)); f.card.scale.set(c.size, 1, c.size); f.card.rotation.y = c.tilt; f.face.material.color.setScalar(bright); f.under.material.opacity = 0.9 * c.lift; }
-  f.arrow.visible = !!a && a.show > 0; if (f.arrow.visible) { f.arrow.position.set(...onLid(a.x, a.y, 0.006 + 0.035 * (c ? c.lift : 0))); f.arrow.scale.setScalar(a.size); f.arrow.material.color.setScalar(bright); f.arrow.material.opacity = a.show; }
+  const a = s.arrow, bright = 0.95 * s.light; f.cards.forEach((card, i) => { const c = s.cards && s.cards[i]; card.group.visible = !!c && c.show; if (!card.group.visible) return; card.group.position.set(...onLid(c.x, c.y, 0.004 + 0.035 * c.lift)); card.group.scale.set(c.size, 1, c.size); card.group.rotation.y = c.tilt; card.face.material.color.setScalar(bright); card.rim.material.color.setScalar(bright); card.rim.material.opacity = c.rim; card.tick.visible = c.tick > 0.002; card.tick.material.color.setScalar(bright); card.tick.material.opacity = c.tick; card.under.material.opacity = 0.9 * c.lift * (1 - 0.6 * c.rim); });
+  const d = s.folder; for (const o of [f.back, f.front]) { o.visible = !!d && d.show > 0.002; if (o.visible) { o.position.set(...onLid(d.x, d.y, 0.004 + 0.035 * d.lift)); o.scale.set(d.size, d.size, d.size); o.rotation.z = -d.tilt; o.material.color.setScalar(bright); o.material.opacity = d.show; } }
+  f.arrow.visible = !!a && a.show > 0; if (f.arrow.visible) { f.arrow.position.set(...onLid(a.x, a.y, 0.006 + 0.035 * (a.lift ?? 0))); f.arrow.scale.setScalar(a.size); f.arrow.material.color.setScalar(bright); f.arrow.material.opacity = a.show; }
   scene.environmentRotation.set(0, s.turn, 0); scene.environmentIntensity = s.env;
   const m = disc(q.key); key.position.set(-3.4 + m[0] * 1.5, 7.5, 2.4 + m[1] * 1.5); key.intensity = 1.5 * s.key;
   const b = disc(q.sky), up = Math.sqrt(Math.max(1 - b[0] * b[0] - b[1] * b[1], 0.02)); sky.position.set(b[0] * 9, up * 9 + 0.6, b[1] * 9); sky.intensity = 1.6 * s.sky;
@@ -208,4 +223,4 @@ function draw(t, fps = 60) {
   c2.globalAlpha = 1; c2.drawImage(renderer.domElement, 0, 0); aim(centre.cam, [0, 0], [0.5, 0.5]); words(t); captions(centre);
 }
 window.filmLength = LENGTH; window.frame = (t, fps) => { draw(t, fps); return sheetCanvas.toDataURL('image/jpeg', 0.97).split(',')[1]; }; window.draw = draw; window.cameraAt = t => state(t, SHOTS[shotAt(t)]).cam;
-draw(+(query.get('t') || 31)); window.ready = true;
+draw(+(query.get('t') || LENGTH)); window.ready = true;

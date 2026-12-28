@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { sheet, texture, PAD_Z, SPX } from './laptop.js';
 
 export const PX = 1.6 / 156; // one millimetre of trackpad
+/** The folder's size in points and how much larger it is drawn; where the pictures stick out of it: degrees, x, y. */
+export const FOLDER = { w: 168, h: 150, k: 1.75, card: 92, tilts: [[-3, 0, -14], [7, 13, -21], [-10, -13, -23]] };
 const NAMES = ['Mute sound', 'Mute mic', 'Play / pause', 'Screenshot', 'Mission Control', 'Recents'];
 /** The zones as light: hairlines, icons and, where touched, colour. `glow`, `names` and `fill` (how far up it is lit) map a zone to 0…1. */
 export function drawZones(c, { lines = 1, icons = 1, glow = {}, names = {}, fill = {}, hot = {} }) {
@@ -53,7 +55,14 @@ export function buildFigures() {
   // The dragged screenshot and the pointer float just over the screen, so that they stay sharp while the camera follows
   const float = (w, h, r, map, order) => { const m = sheet(w * SPX, h * SPX, r * SPX, light(map)); m.rotation.x = Math.PI / 2; m.renderOrder = order; return m; };
   const shade = texture(surface(400, 300, (c, w, h) => { c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 50; c.shadowOffsetX = 1000; c.fillStyle = '#000'; c.beginPath(); c.roundRect(-1000 + 72, 65, w - 144, h - 130, 20); c.fill(); }));
-  const card = new THREE.Group(), face = float(CARD.w, CARD.h, 18, texture(surface(CARD.w * 5, CARD.h * 5, (c, w, h) => cover(c, ART.pick, 0, 0, w, h))), 21), under = float(CARD.w * 400 / 256, CARD.h * 300 / 170, 1, shade, 20); under.position.set(0, 0.001, -14 * SPX); card.add(under, face);
-  const arrow = float(64, 64, 1, texture(surface(512, 512, c => { c.scale(8, 8); c.translate(32, 32); c.scale(1.75, 1.75); c.beginPath(); [[0, 0], [0, 17], [4, 13.5], [6.7, 19.5], [9.3, 18.3], [6.7, 12.5], [12, 12.2]].forEach(p => c.lineTo(...p)); c.closePath(); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 24; c.shadowOffsetY = 8; c.fillStyle = '#0b0b0d'; c.fill(); c.shadowColor = 'transparent'; c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.stroke(); })), 22);
-  return { zoneContext: zoneCanvas.getContext('2d'), zoneMap, zoneSheet, touch, dot, ring, lamp, card, face, under, arrow };
+  const cards = PICKED.map(({ name }, i) => {
+    const group = new THREE.Group(), face = float(CARD.w, CARD.h, 18, texture(surface(CARD.w * 5, CARD.h * 5, (c, w, h) => cover(c, ART[name], 0, 0, w, h))), 28 - i * 2), under = float(CARD.w * 400 / 256, CARD.h * 300 / 170, 1, shade, 27 - i * 2); under.position.set(0, 0.001, -14 * SPX);
+    const rim = float(CARD.w, CARD.h, 18, texture(surface(CARD.w * 4, CARD.h * 4, (c, w, h) => { c.lineWidth = 24; c.strokeStyle = '#fff'; c.beginPath(); c.roundRect(12, 12, w - 24, h - 24, 62); c.stroke(); })), 28.5 - i * 2); const tick = float(CARD.w, CARD.h, 18, texture(surface(CARD.w * 4, CARD.h * 4, c => { c.scale(4, 4); drawPicked(c, CARD.w / 2, CARD.h / 2, CARD.w, CARD.h, 1); })), 28.6 - i * 2); group.add(under, face, rim, tick); return { group, face, under, rim, tick };
+  });
+  // The folder they collapse into, drawn as in the app: 168 x 150 points, its back behind the pictures and its front before them
+  const layer = (order, draw) => float(FOLDER.w * FOLDER.k, FOLDER.h * FOLDER.k, 1, texture(surface(FOLDER.w * 8, FOLDER.h * 8, c => { c.scale(8, 8); draw(c); })), order), fill = (c, y, h, a, b) => { const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  const back = layer(22, c => { const g = fill(c, 40, 96, '#388feb', '#216ecc'); c.save(); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 90; c.shadowOffsetY = 34; c.fillStyle = g; c.beginPath(); c.roundRect(18, 40, 55.5, 30, 9); c.roundRect(18, 50, 132, 86, 12); c.fill(); c.restore(); });
+  const front = layer(30, c => { c.save(); c.shadowColor = 'rgba(0,0,0,.28)'; c.shadowBlur = 30; c.shadowOffsetY = -6; box(c, 15, 74, 138, 62, 13, fill(c, 74, 62, '#78c7ff', '#3d99f5')); c.restore(); c.lineWidth = 1; box(c, 15.5, 74.5, 137, 61, 12.5, null, fill(c, 74, 62, 'rgba(255,255,255,.75)', 'rgba(255,255,255,.05)')); c.shadowColor = 'rgba(0,0,0,.25)'; c.shadowBlur = 8; c.shadowOffsetY = 4; label(c, `${PICKED.length} screenshots`, 84, 105.5, 14, '#fff', 600, 'center'); });
+  const arrow = float(64, 64, 1, texture(surface(512, 512, c => { c.scale(8, 8); c.translate(32, 32); c.scale(1.75, 1.75); c.beginPath(); [[0, 0], [0, 17], [4, 13.5], [6.7, 19.5], [9.3, 18.3], [6.7, 12.5], [12, 12.2]].forEach(p => c.lineTo(...p)); c.closePath(); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 24; c.shadowOffsetY = 8; c.fillStyle = '#0b0b0d'; c.fill(); c.shadowColor = 'transparent'; c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.stroke(); })), 32);
+  return { zoneContext: zoneCanvas.getContext('2d'), zoneMap, zoneSheet, touch, dot, ring, lamp, cards, back, front, arrow };
 }
