@@ -15,13 +15,23 @@ A free Mac menu bar app that turns the edges of your trackpad into controls.</p>
 | --- | --- | --- |
 | Right | Slide up or down | Volume |
 | Left | Slide up or down | Screen brightness |
-| Top, 6 sections | Tap | Mute sound · Mute mic · Play/pause · Screenshot of an area · Mission Control · Recent screenshots |
+| Top, 6 sections | Tap, or drag and let go | Mute sound · Mute mic · Play/pause · Screenshot of an area · Mission Control · Recent screenshots |
 
 - **Everything can be changed.** Give any edge another action, use 1 to 6 top sections, and set the size of the edges. A top section can also open an app or run a shortcut from the Shortcuts app.
-- **You feel it.** The trackpad gives a small vibration at each step.
+- **You see it.** The top edge shows its buttons as a toolbar, and the sides show the level while you slide.
+- **You feel it.** The trackpad gives a small vibration at each step. The keyboard backlight can pulse along too, if you
+  turn that on in settings.
 - **It stays out of the way.** The rest of the trackpad works as usual.
 
 <p align="center"><img src="docs/settings.png" width="420" alt="EdgePad's settings: a drawing of the trackpad with its zones, and sliders for their size and speed"></p>
+
+### Drag to choose
+
+<p align="center"><img src="docs/toolbar.png" width="460" alt="The toolbar with six buttons. Recent screenshots is highlighted, with its name above it"></p>
+
+Rest a finger on the top edge and its buttons appear at the bottom of the screen. Drag along the edge to move the
+highlight, and let go to use that button. Changed your mind? Slide down off the edge before you let go. If you already
+know where a button is, just tap it.
 
 ### Recent screenshots, one tap away
 
@@ -49,6 +59,7 @@ To remove it, quit EdgePad from the menu bar and delete it from Applications.
 
 - Only a single finger that *lands* on an edge counts. Moving onto an edge or scrolling with two fingers does nothing.
 - Touches within half a second of typing are ignored.
+- Typing with a hand resting on the top edge does nothing, and neither does a very quick sideways swipe there.
 - Pressing the trackpad down is always a normal click.
 
 ## Privacy
@@ -59,8 +70,8 @@ screenshots itself while it runs, in `~/Library/Application Support/EdgePad/Scre
 
 ## Good to know
 
-- **A macOS update could break it.** Finger positions and brightness come from private Apple frameworks
-  (MultitouchSupport and DisplayServices). That is also why it can't be on the Mac App Store.
+- **A macOS update could break it.** Finger positions, brightness and the keyboard backlight come from private Apple
+  frameworks (MultitouchSupport, DisplayServices and CoreBrightness). That is also why it can't be on the Mac App Store.
 - **It is a personal project.** It was built with [Claude Code](https://claude.com/claude-code) and has only been run on
   one Mac, a MacBook Pro with macOS 27. If something is off on yours, please open an issue.
 - **Any copied image can show up** among the recent screenshots, because it looks the same to EdgePad.

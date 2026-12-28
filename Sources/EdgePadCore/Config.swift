@@ -41,9 +41,32 @@ public struct Config: Codable, Equatable, Sendable {
     public var topHeight = 14.0
     public var sensitivity = 1.25
     public var haptics = true
-    public var showHUD = true
+    public var display = Display.toolbar
+    public var keyboardLight = false
 
     public init() {}
+
+    private enum OldKeys: String, CodingKey { case showHUD }
+
+    /// Settings saved by an older version lack the newer keys, so each one falls back to its default.
+    public init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? saved.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        self.init()
+        enabled = value(.enabled, enabled)
+        left = value(.left, left)
+        right = value(.right, right)
+        top = value(.top, top)
+        sideWidth = value(.sideWidth, sideWidth)
+        topHeight = value(.topHeight, topHeight)
+        sensitivity = value(.sensitivity, sensitivity)
+        haptics = value(.haptics, haptics)
+        let hidden = try? decoder.container(keyedBy: OldKeys.self).decodeIfPresent(Bool.self, forKey: .showHUD) == false
+        display = value(.display, hidden == true ? .none : display)
+        keyboardLight = value(.keyboardLight, keyboardLight)
+    }
 
     public mutating func setTopCount(_ count: Int) {
         let count = min(max(count, Self.topRange.lowerBound), Self.topRange.upperBound)

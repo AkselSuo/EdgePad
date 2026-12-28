@@ -18,7 +18,10 @@ final class Engine: ObservableObject {
     @Published private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
     let pointer = Pointer()
-    private let hud = HUD()
+    let hud = HUD()
+    let toolbar = Toolbar()
+    /// Nil when this Mac has no keyboard backlight.
+    let keyboard = KeyboardLight()
     private let screenshots = ScreenshotPanel(library: ScreenshotLibrary())
     private let typingPause = 0.5
 
@@ -52,6 +55,8 @@ final class Engine: ObservableObject {
     private func configChanged() {
         lock.withLock { liveConfig = config }
         if !config.enabled { cancelGestures() }
+        if config.display != .toolbar { toolbar.vanish() }
+        if !config.keyboardLight { keyboard?.restoreNow() }
         if savesConfig { screenshots.library.setCollecting(config.collectsScreenshots) }
         if savesConfig, let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: Self.configKey) }
     }
@@ -78,6 +83,7 @@ final class Engine: ObservableObject {
         Multitouch.shared.stop()
         pointer.release()
         pointer.removeTap()
+        keyboard?.restoreNow()
     }
 
     private func restartPads() {
@@ -143,10 +149,10 @@ final class Engine: ObservableObject {
 
     /// Runs on the trackpad thread.
     func handle(_ pad: Multitouch.Pad, _ fingers: [Finger], time: Double = Pointer.now) {
-        let (events, holding, shares) = lock.withLock { () -> ([GestureEvent], Bool, Bool) in
+        let (events, holding, shares, showsToolbar) = lock.withLock { () -> ([GestureEvent], Bool, Bool, Bool) in
             lastFrame = Pointer.now
             let config = liveConfig
-            guard config.enabled else { return ([], false, sharesFingers) }
+            guard config.enabled else { return ([], false, sharesFingers, false) }
             var recognizer = recognizers[pad.device] ?? GestureRecognizer()
             let events = recognizer.process(
                 fingers: fingers, time: time,
@@ -156,12 +162,17 @@ final class Engine: ObservableObject {
                     CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause
                 })
             recognizers[pad.device] = recognizer
-            return (events, recognizer.isHolding, sharesFingers)
+            return (events, recognizer.isHolding, sharesFingers, config.display == .toolbar)
         }
-        // Armed here, not on the main thread, because the click can follow within milliseconds.
+        // Only a quick tap can also click. Armed here, not on the main thread, because the click can follow within milliseconds.
         if events.contains(where: { if case .tapped = $0 { true } else { false } }) { pointer.zoneTapped() }
         if holding { pointer.keepStill() }
         if !events.isEmpty { DispatchQueue.main.async { self.perform(events, on: pad) } }
+        if showsToolbar, holding, let finger = fingers.first {
+            DispatchQueue.main.async {
+                self.toolbar.track(CGPoint(x: finger.x, y: finger.y), padSize: CGSize(width: pad.width, height: pad.height))
+            }
+        }
         if shares {
             let points = fingers.map { CGPoint(x: $0.x, y: $0.y) }
             DispatchQueue.main.async {
@@ -184,26 +195,45 @@ final class Engine: ObservableObject {
     private func perform(_ events: [GestureEvent], on pad: Multitouch.Pad?) {
         for event in events {
             switch event {
-            case .grabbed:
+            case let .grabbed(index):
                 pointer.hold()
                 startWatchdog()
+                if config.display == .toolbar, let index { toolbar.rest(on: index, config: config) }
             case .released:
                 watchdog?.invalidate()
                 pointer.release()
-            case let .tapped(index):
+                toolbar.end()
+            case let .choosing(index):
+                if index != nil { play(.light, on: pad) }
+                if config.display == .toolbar { toolbar.choose(index) }
+                if config.display == .messages, let index, config.top.indices.contains(index) {
+                    let action = config.top[index]
+                    hud.show(Feedback(symbol: action.kind.symbol, text: action.title), at: .top(index, of: config.top.count))
+                }
+            case let .tapped(index), let .chosen(index):
                 guard config.top.indices.contains(index) else { continue }
                 play(.medium, on: pad)
                 if config.top[index].kind == .recentScreenshots { screenshots.toggle() }
-                show(config.top[index].run(), at: .top(index, of: config.top.count))
+                if config.keyboardLight { keyboard?.pulse() }
+                let takesPicture = [.screenshotArea, .screenshotScreen, .screenshotTools].contains(config.top[index].kind)
+                if takesPicture { toolbar.vanish() }
+                let feedback = config.top[index].run()
+                if config.display == .toolbar, feedback != nil || !takesPicture {
+                    toolbar.press(index, feedback)
+                } else {
+                    show(feedback, at: .top(index, of: config.top.count))
+                }
             case let .slideBegan(side):
+                toolbar.hide()
                 let action = config.slide(for: side)
                 slideLevel = action.level
                 if let level = slideLevel {
                     play(.light, on: pad)
                     show(action.feedback(level), at: .side(side))
+                    if config.keyboardLight { keyboard?.follow(level) }
                 } else {
-                    show(Feedback(symbol: "exclamationmark.triangle.fill", text: "Not adjustable"),
-                         at: .top(side == .left ? 0 : 1, of: 2))
+                    let failed = Feedback(symbol: "exclamationmark.triangle.fill", text: "Not adjustable")
+                    show(failed, at: .top(side == .left ? 0 : 1, of: 2))
                 }
             case let .slid(side, delta):
                 guard let old = slideLevel else { continue }
@@ -211,7 +241,9 @@ final class Engine: ObservableObject {
                 let new = Level.adjusted(old, by: delta, sensitivity: config.sensitivity)
                 guard new != old, action.set(new) else { continue }
                 slideLevel = new
-                switch Level.tick(from: old, to: new) {
+                let tick = Level.tick(from: old, to: new)
+                if config.keyboardLight, tick != .none { keyboard?.follow(new) }
+                switch tick {
                 case .none: break
                 case .step: play(.light, on: pad)
                 case .end: play(.strong, on: pad)
@@ -219,6 +251,7 @@ final class Engine: ObservableObject {
                 show(action.feedback(new), at: .side(side))
             case .slideEnded:
                 slideLevel = nil
+                keyboard?.restore(after: 0.3)
             }
         }
     }
@@ -237,6 +270,6 @@ final class Engine: ObservableObject {
     }
 
     private func show(_ feedback: Feedback?, at place: HUD.Place) {
-        if config.showHUD, let feedback { hud.show(feedback, at: place) }
+        if let feedback, config.display != .none { hud.show(feedback, at: place) }
     }
 }

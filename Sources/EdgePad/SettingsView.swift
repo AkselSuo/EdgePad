@@ -29,7 +29,14 @@ struct SettingsView: View {
                 }
                 Section("General") {
                     Toggle("Vibrate on each step", isOn: $engine.config.haptics)
-                    Toggle("Show level on screen", isOn: $engine.config.showHUD)
+                    Picker("Show on screen", selection: $engine.config.display) {
+                        Text("Toolbar and level bars").tag(Display.toolbar)
+                        Text("Small messages").tag(Display.messages)
+                        Text("Nothing").tag(Display.none)
+                    }
+                    if engine.keyboard != nil {
+                        Toggle("Pulse the keyboard backlight", isOn: $engine.config.keyboardLight)
+                    }
                     Toggle("Open at login", isOn: Binding(
                         get: { engine.launchesAtLogin }, set: engine.setLaunchesAtLogin))
                 }

@@ -34,4 +34,19 @@ public struct PadLayout: Equatable, Sendable {
         if x <= sideWidth { hit.side = .left } else if x >= width - sideWidth { hit.side = .right }
         return hit == Hit() ? nil : hit
     }
+
+    /// How far below the strip a finger may stray while it moves along the top edge.
+    public static let strayDepth = 8.0 // mm
+    /// How far past a border a finger must go to change section, so that it cannot flicker.
+    public static let borderGrip = 1.5 // mm
+
+    /// The top section for a finger moving along the top edge, or nil once it has left the edge.
+    public func section(x: Double, y: Double, current: Int?) -> Int? {
+        guard topCount > 0, y >= height - topHeight - Self.strayDepth else { return nil }
+        let size = width / Double(topCount)
+        if let current, x > Double(current) * size - Self.borderGrip, x < Double(current + 1) * size + Self.borderGrip {
+            return current
+        }
+        return min(max(Int(x / size), 0), topCount - 1)
+    }
 }

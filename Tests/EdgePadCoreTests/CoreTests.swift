@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import EdgePadCore
 
@@ -42,14 +43,71 @@ private struct Pad {
 @Suite struct GestureTests {
     @Test func tapInTopSection() {
         var pad = Pad()
-        #expect(pad.frame((78, 92)) == [.grabbed])
+        #expect(pad.frame((78, 92)) == [.grabbed(2)])
         #expect(pad.frame((78.4, 92)) == [])
         #expect(pad.frame() == [.tapped(2), .released])
     }
-    @Test func longRestIsNotATap() {
+    @Test func restingOnASectionActsWhenTheFingerLifts() {
         var pad = Pad()
         _ = pad.frame((78, 92))
-        #expect(pad.frame(after: 0.5) == [.released])
+        #expect(pad.frame(after: 0.5) == [.chosen(2), .released])
+    }
+    @Test func draggingAlongTheTopActsOnlyOnTheLastSection() {
+        var pad = Pad()
+        #expect(pad.frame((20, 92)) == [.grabbed(0)])
+        #expect(pad.frame((25, 92)) == [.choosing(0)])
+        #expect(pad.frame((40, 91), after: 0.1) == [.choosing(1)])
+        #expect(pad.frame((45, 91)) == [])
+        #expect(pad.frame((78, 90), after: 0.1) == [.choosing(2)])
+        #expect(pad.frame((40, 90), after: 0.1) == [.choosing(1)])
+        #expect(pad.frame() == [.chosen(1), .released])
+    }
+    @Test func leavingTheTopEdgeCancelsAndComingBackDoesNot() {
+        var pad = Pad()
+        _ = pad.frame((78, 92)); _ = pad.frame((84, 92))
+        #expect(pad.frame((84, 80), after: 0.3) == []) // a small stray keeps it
+        #expect(pad.frame((84, 70)) == [.choosing(nil)])
+        var back = pad
+        #expect(pad.frame() == [.released])
+        #expect(back.frame((84, 92)) == [.choosing(2)])
+        #expect(back.frame() == [.chosen(2), .released])
+    }
+    @Test func sectionBordersDoNotFlicker() {
+        var pad = Pad() // sections are 31.2 mm wide
+        _ = pad.frame((25, 92))
+        #expect(pad.frame((28, 92)) == [.choosing(0)])
+        #expect(pad.frame((32, 92)) == [])
+        #expect(pad.frame((33, 92)) == [.choosing(1)])
+        #expect(pad.frame((30.5, 92)) == [])
+    }
+    @Test func fastSwipeAndDownwardMoveAreOrdinaryPointing() {
+        var swipe = Pad()
+        _ = swipe.frame((60, 92)); _ = swipe.frame((80, 92)); _ = swipe.frame((100, 92))
+        #expect(swipe.frame() == [.released])
+        var down = Pad()
+        _ = down.frame((78, 92))
+        #expect(down.frame((78, 88), after: 0.3) == [.released])
+        #expect(down.frame() == [])
+    }
+    @Test func draggingFromACornerChoosesASection() {
+        var pad = Pad()
+        _ = pad.frame((154, 92))
+        #expect(pad.frame((148, 92), after: 0.3) == [.choosing(4)])
+        #expect(pad.frame() == [.chosen(4), .released])
+    }
+    @Test func secondFingerCancelsChoosing() {
+        var pad = Pad()
+        _ = pad.frame((78, 92)); _ = pad.frame((84, 92), after: 0.3)
+        #expect(pad.frame((84, 92), (60, 40)) == [.released])
+        #expect(pad.frame() == [])
+    }
+    @Test func typingWithAHandOnTheTopEdgeDoesNothing() {
+        var pad = Pad()
+        _ = pad.frame((78, 92))
+        pad.blocked = true
+        #expect(pad.frame((78, 92)) == [.released])
+        pad.blocked = false
+        #expect(pad.frame(after: 1) == [])
     }
     @Test func slideReportsFractionOfHeightWithoutAJump() {
         var pad = Pad()
@@ -111,7 +169,7 @@ private struct Pad {
         _ = pad.frame((78, 92))
         #expect(pad.recognizer.cancel(fingersDown: true) == [.released])
         #expect(pad.frame() == [])
-        #expect(pad.frame((78, 92)) == [.grabbed])
+        #expect(pad.frame((78, 92)) == [.grabbed(2)])
     }
     @Test func unassignedZonesAreLeftAlone() {
         var config = Config()
@@ -123,7 +181,14 @@ private struct Pad {
             #expect(pad.frame(point) == [])
             #expect(pad.frame() == [])
         }
-        #expect(pad.frame((153, 40)) == [.grabbed])
+        #expect(pad.frame((153, 40)) == [.grabbed(nil)])
+        _ = pad.frame()
+        // Dragging over an empty section lights nothing there.
+        config = Config(); config.setTopCount(5); config.top[2] = TapAction(.none)
+        pad.config = config
+        _ = pad.frame((50, 92)); _ = pad.frame((55, 92), after: 0.3)
+        #expect(pad.frame((78, 92)) == [.choosing(nil)])
+        #expect(pad.frame() == [.released])
     }
 }
 
@@ -170,5 +235,39 @@ private struct Pad {
         #expect(Config().collectsScreenshots)
         config.setTopCount(0)
         #expect(config.top.count == 1)
+    }
+
+    @Test func settingsFromAnOlderVersionAreKept() throws {
+        let old = #"{"enabled":false,"left":"micLevel","right":"volume","top":[{"kind":"openApp","value":"/A.app"}],"sideWidth":9,"topHeight":11,"sensitivity":2,"haptics":false,"showHUD":true}"#
+        let config = try JSONDecoder().decode(Config.self, from: Data(old.utf8))
+        #expect(!config.enabled && !config.haptics)
+        #expect(config.left == .micLevel)
+        #expect(config.top == [TapAction(.openApp, value: "/A.app")])
+        #expect(config.sideWidth == 9 && config.topHeight == 11 && config.sensitivity == 2)
+        #expect(config.display == .toolbar && !config.keyboardLight)
+    }
+
+    @Test func hiddenMessagesStayHiddenAfterAnUpdate() throws {
+        let config = try JSONDecoder().decode(Config.self, from: Data(#"{"showHUD":false}"#.utf8))
+        #expect(config.display == .none)
+    }
+
+    @Test func settingsSurviveSaving() throws {
+        var config = Config()
+        config.display = .messages
+        config.keyboardLight = true
+        config.setTopCount(2)
+        #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
+    }
+}
+
+@Suite struct KeyboardPulseTests {
+    @Test func keyboardPulseIsVisibleAndRespectsOff() {
+        #expect(KeyboardPulse.peak(from: 0) == nil)
+        for level in [0.05, 0.3, 0.5, 0.51, 0.8, 1] {
+            let peak = KeyboardPulse.peak(from: level)!
+            #expect(abs(peak - level) >= 0.4 && (0...1).contains(peak))
+        }
+        #expect(KeyboardPulse.following(0) > 0 && KeyboardPulse.following(1) == 1)
     }
 }

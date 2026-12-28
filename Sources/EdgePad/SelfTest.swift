@@ -16,7 +16,7 @@ enum SelfTest {
 
         _ = NSApplication.shared
         let engine = Engine(savesConfig: false)
-        engine.config.showHUD = false
+        engine.config.display = .none
         engine.config.haptics = false
 
         Multitouch.shared.start()
@@ -70,6 +70,79 @@ enum SelfTest {
         let volume = Audio.level(.output)
         slide(x: 78, from: 30, to: 60)
         check("middle of the pad does nothing", Audio.level(.output) == volume)
+
+        // A finger resting on the top edge brings up its toolbar.
+        engine.config.display = .toolbar
+        engine.config.top = [TapAction(.playPause), TapAction(.missionControl)]
+        func hold(_ x: Double, _ y: Double, for seconds: Double) {
+            for _ in 0..<Int(seconds / 0.02) {
+                time += 0.02
+                engine.handle(pad, [Finger(id: 1, x: x, y: y)], time: time)
+                wait(0.02)
+            }
+        }
+        func lift() { time += 0.01; engine.handle(pad, [], time: time) }
+        hold(120, 92, for: 0.08)
+        check("toolbar waits for the finger to rest", engine.toolbar.frame == nil)
+        hold(120, 92, for: 0.4)
+        let frame = engine.toolbar.frame
+        check("toolbar appears at the bottom of the screen", NSScreen.screens.contains { screen in
+            frame.map { abs($0.midX - screen.visibleFrame.midX) < 1 && abs($0.minY - screen.visibleFrame.minY) < 1 } == true
+        })
+        check("toolbar lights the section under the finger", engine.toolbar.model.lit == 1)
+        hold(120, 60, for: 0.1) // straight down is pointing, so it lets go
+        lift(); wait(0.8)
+        check("toolbar fades when the finger moves down, without doing anything",
+              engine.toolbar.frame == nil && engine.toolbar.model.feedback == nil && !engine.toolbar.model.pressed)
+
+        // Drag from play/pause to mute: only the section under the finger at the end may act.
+        engine.config.top = [TapAction(.playPause), TapAction(.missionControl), TapAction(.muteSound)]
+        let mutedBefore = Audio.isMuted(.output), levelBefore = Audio.level(.output)
+        for step in 0...20 { hold(20 + Double(step) * 5.5, 92, for: 0.02) }
+        check("dragging moves the highlight and does nothing yet",
+              engine.toolbar.model.lit == 2 && Audio.isMuted(.output) == mutedBefore && !engine.toolbar.model.pressed)
+        lift(); wait(0.2)
+        check("letting go acts on the highlighted section", Audio.isMuted(.output) != mutedBefore
+            && engine.toolbar.model.lit == 2 && engine.toolbar.model.pressed)
+        for step in 0...20 { hold(20 + Double(step) * 5.5, 92, for: 0.02) }
+        hold(130, 50, for: 0.1)
+        check("leaving the top edge turns the highlight off", engine.toolbar.model.lit == nil)
+        lift(); wait(0.2)
+        check("letting go there does nothing", Audio.isMuted(.output) != mutedBefore)
+        Audio.setMuted(mutedBefore, .output)
+        if let levelBefore, !mutedBefore { Audio.setLevel(levelBefore, .output) }
+        wait(1)
+        // The side edges show only a level bar, even when the touch starts in a corner they share with the top.
+        let bright = Brightness.level
+        hold(3, 50, for: 0.3)
+        var toolbarShown = engine.toolbar.frame != nil
+        for step in 0...20 { hold(3, 50 - Double(step) * 0.5, for: 0.02); toolbarShown = toolbarShown || engine.toolbar.frame != nil }
+        let bar = engine.hud.showing
+        check("a side edge shows its level at the side of the screen, without the toolbar", !toolbarShown
+            && bar.map { bar in NSScreen.screens.contains { abs($0.visibleFrame.minX + 16 - bar.frame.minX) < 1 } } == true
+            && bar?.feedback.level.map { level in abs(level - (Brightness.level ?? -1)) < 0.05 } == true)
+        lift(); wait(1.4)
+        check("the level bar fades afterwards", engine.hud.showing == nil)
+        hold(3, 92, for: 0.3)
+        let cornerShown = engine.toolbar.frame != nil
+        for step in 0...20 { hold(3, 92 - Double(step) * 1.5, for: 0.02) }
+        check("sliding down from a corner puts the toolbar away", cornerShown && engine.toolbar.frame == nil)
+        lift(); wait(0.1)
+        if let bright { Brightness.set(bright) }
+        engine.config.display = .none
+
+        if let keyboard = engine.keyboard {
+            let before = keyboard.level
+            keyboard.pulse(); wait(0.05)
+            let during = keyboard.level
+            keyboard.pulse(); wait(0.9) // a second tap in the middle must not keep the pulse's level
+            print("info keyboard backlight: \(before) to \(during) and back to \(keyboard.level)")
+            check("keyboard backlight comes back after a pulse", abs(keyboard.level - before) < 0.02)
+            keyboard.follow(0.3); keyboard.restore(after: 0.1); wait(0.6)
+            check("and after a slide", abs(keyboard.level - before) < 0.02)
+        } else {
+            print("info this Mac has no keyboard backlight")
+        }
 
         // Uses its own clipboard and folder, so yours are not touched.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("edgepad-selftest-\(getpid())")
@@ -183,6 +256,17 @@ enum SelfTest {
         let engine = Engine(savesConfig: false)
         write(SettingsView(engine: engine).background(Color(nsColor: .windowBackgroundColor)), "settings")
         write(HUDView(feedback: SlideAction.volume.feedback(0.6)).padding(20), "slide", size: CGSize(width: 92, height: 256))
+        let fingers = LiveFingers()
+        func bar(_ name: String, _ lit: Int?, _ labelled: Int, at point: CGPoint, pressed: Bool = false, _ feedback: Feedback? = nil) {
+            fingers.points = [point]
+            write(ToolbarView(config: Config(), padSize: CGSize(width: 156, height: 96), lit: lit, labelled: labelled,
+                              pressed: pressed, feedback: feedback, finger: fingers)
+                .padding(Toolbar.margin).background(Color(red: 0.2, green: 0.25, blue: 0.5)), name, size: Toolbar.size)
+        }
+        bar("bar-drag", 3, 3, at: CGPoint(x: 92, y: 88))
+        bar("bar-end", 5, 5, at: CGPoint(x: 146, y: 88))
+        bar("bar-tap", 0, 0, at: CGPoint(x: 13, y: 88), pressed: true, Feedback(symbol: "speaker.slash.fill", text: "Sound muted"))
+        bar("bar-cancel", nil, 2, at: CGPoint(x: 65, y: 70))
         let longest = "Allow EdgePad in Accessibility"
         write(HUDView(feedback: Feedback(symbol: "hand.raised.fill", text: longest)), "message",
               size: CGSize(width: HUD.messageWidth(longest), height: 44))

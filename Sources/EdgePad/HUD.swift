@@ -17,6 +17,11 @@ final class HUD {
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
 
+    /// Where the message is on screen, and what it says, while it is visible.
+    var showing: (frame: CGRect, feedback: Feedback)? {
+        panel.flatMap { $0.isVisible && $0.alphaValue > 0 ? ($0.frame, model.feedback) : nil }
+    }
+
     func show(_ feedback: Feedback, at place: Place) {
         let panel = panel ?? makePanel()
         self.panel = panel
@@ -61,7 +66,8 @@ final class HUD {
         return ((text as NSString).size(withAttributes: [.font: font]).width + icon + spacing + padding).rounded(.up)
     }
 
-    private func makePanel() -> NSPanel {
+    /// A see-through window above everything that never takes clicks or focus.
+    static func overlayPanel() -> NSPanel {
         let panel = NSPanel(
             contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .screenSaver
@@ -71,6 +77,11 @@ final class HUD {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return panel
+    }
+
+    private func makePanel() -> NSPanel {
+        let panel = Self.overlayPanel()
         let host = NSHostingView(rootView: LiveHUDView(model: model))
         host.sizingOptions = []
         panel.contentView = host
