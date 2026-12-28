@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             host.sizingOptions = .preferredContentSize
             let window = NSWindow(contentViewController: host)
             window.title = "EdgePad"
+            window.collectionBehavior = .moveToActiveSpace
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -60,8 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             self.window = window
         }
         engine.shareFingers(true)
-        NSApp.activate()
+        // macOS can refuse a plain activate() from a menu bar app, which leaves the window behind others.
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
     }
 
     func windowWillClose(_: Notification) { engine.shareFingers(false) }
