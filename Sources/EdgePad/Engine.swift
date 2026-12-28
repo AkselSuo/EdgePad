@@ -27,7 +27,7 @@ final class Engine: ObservableObject {
     let hud = HUD()
     let toolbar = Toolbar()
     /// Nil when this Mac has no keyboard backlight.
-    let keyboard = KeyboardLight()
+    let keyboard = KeyboardLight.shared
     private let screenshots = ScreenshotPanel(library: ScreenshotLibrary())
     private let typingPause = 0.5
 
@@ -239,7 +239,8 @@ final class Engine: ObservableObject {
                 if let level = slideLevel {
                     play(.light, on: pad)
                     show(action.feedback(level), at: .side(side))
-                    if config.keyboardLight { keyboard?.follow(level) }
+                    // Not when the slide sets the keyboard itself: the pulse would undo it.
+                    if config.keyboardLight, action != .keyboardBrightness { keyboard?.follow(level) }
                 } else {
                     let failed = Feedback(symbol: "exclamationmark.triangle.fill", text: "Not adjustable")
                     show(failed, at: .section(side == .left ? 0 : 1, of: 2, .top))
@@ -251,7 +252,7 @@ final class Engine: ObservableObject {
                 guard new != old, action.set(new) else { continue }
                 slideLevel = new
                 let tick = Level.tick(from: old, to: new)
-                if config.keyboardLight, tick != .none { keyboard?.follow(new) }
+                if config.keyboardLight, action != .keyboardBrightness, tick != .none { keyboard?.follow(new) }
                 switch tick {
                 case .none: break
                 case .step: play(.light, on: pad)

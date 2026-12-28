@@ -172,6 +172,17 @@ enum SelfTest {
             check("keyboard backlight comes back after a pulse", abs(keyboard.level - before) < 0.02)
             keyboard.follow(0.3); keyboard.restore(after: 0.1); wait(0.6)
             check("and after a slide", abs(keyboard.level - before) < 0.02)
+
+            engine.config.left = .keyboardBrightness
+            engine.config.keyboardLight = true // the pulse setting must not undo the slide
+            let down = before > 0.3
+            slide(x: 3, from: down ? 60 : 30, to: down ? 40 : 50); wait(0.8)
+            let chosen = keyboard.level
+            check("left edge can set the keyboard brightness, and it stays",
+                  down ? chosen < before - 0.1 : chosen > before + 0.1, String(format: "%.2f to %.2f", before, chosen))
+            keyboard.keep(before)
+            engine.config.left = .brightness
+            engine.config.keyboardLight = false
         } else {
             print("info this Mac has no keyboard backlight")
         }

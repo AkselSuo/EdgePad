@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SlideAction: String, Codable, CaseIterable, Sendable {
-    case none, volume, brightness, micLevel
+    case none, volume, brightness, micLevel, keyboardBrightness
 }
 
 public struct TapAction: Codable, Equatable, Sendable {
