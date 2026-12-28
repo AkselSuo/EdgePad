@@ -3,6 +3,7 @@ import QuickLookThumbnailing
 import SwiftUI
 
 /// Recent screenshots in the bottom right corner. Closes on Escape or a click elsewhere.
+/// Holding Shift picks several, to drag or copy them together.
 final class ScreenshotPanel {
     private final class Panel: NSPanel {
         var onEscape: (() -> Void)?
@@ -12,20 +13,32 @@ final class ScreenshotPanel {
 
     final class State: ObservableObject {
         @Published var isOpen = false
+        @Published var selection = ScreenshotSelection()
+        /// Shift is held, so a click would pick.
+        @Published var isAdding = false
+        @Published var copied: Set<String> = []
+        @Published var dragged: Set<String> = []
     }
 
     /// The largest the card gets. The window is bigger, to leave room for the card's shadow.
     static let card = CGSize(width: 348, height: 540)
     static let margin = 12.0
     static let shadow = 36.0
+    /// Picked screenshots shrink a little.
+    static let pickedScale = 0.95
 
     let library: ScreenshotLibrary
-    private let state = State()
+    let state = State()
     private var panel: Panel?
     private var clickMonitor: Any?
+    private var keyMonitor: Any?
     private var closedByClickAt = -Double.infinity
 
+    private(set) lazy var actions = ScreenshotActions(library: library, state: state) { [weak self] in self?.close() }
+
     init(library: ScreenshotLibrary) { self.library = library }
+
+    var window: NSWindow? { panel }
 
     /// The window's frame, or nil when it is closed.
     var frame: CGRect? { state.isOpen ? panel?.frame : nil }
@@ -51,6 +64,12 @@ final class ScreenshotPanel {
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { self.state.isOpen = true }
         state.isOpen = false
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [state] event in
+                state.isAdding = ScreenshotMouseView.adds(event)
+                return event
+            }
+        }
 
         // Starts late so that the tap that opened the panel does not close it again.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
@@ -65,6 +84,10 @@ final class ScreenshotPanel {
     func close() {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        state.isAdding = false
+        state.selection.clear()
         library.setShowing(false)
         guard state.isOpen else { return }
         state.isOpen = false
@@ -83,8 +106,11 @@ final class ScreenshotPanel {
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.onEscape = { [weak self] in self?.close() }
-        let root = ScreenshotCorner(library: library, state: state, close: { [weak self] in self?.close() })
+        panel.onEscape = { [weak self] in
+            guard let self else { return }
+            if state.selection.isEmpty { close() } else { state.selection.clear() }
+        }
+        let root = ScreenshotCorner(library: library, state: state, actions: actions)
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         panel.contentView = host
@@ -96,11 +122,11 @@ final class ScreenshotPanel {
 struct ScreenshotCorner: View {
     @ObservedObject var library: ScreenshotLibrary
     @ObservedObject var state: ScreenshotPanel.State
-    var close: () -> Void
+    let actions: ScreenshotActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScreenshotCard(library: library, close: close)
+        ScreenshotCard(library: library, state: state, actions: actions)
             .frame(width: ScreenshotPanel.card.width)
             .frame(maxHeight: ScreenshotPanel.card.height, alignment: .bottom)
             .scaleEffect(state.isOpen || reduceMotion ? 1 : 0.9, anchor: .bottomTrailing)
@@ -113,9 +139,9 @@ struct ScreenshotCorner: View {
 
 private struct ScreenshotCard: View {
     @ObservedObject var library: ScreenshotLibrary
-    var close: () -> Void
+    @ObservedObject var state: ScreenshotPanel.State
+    let actions: ScreenshotActions
     @State private var contentHeight = 0.0
-    @State private var copied: String?
 
     private static let radius = 26.0
     private static let inset = 12.0
@@ -125,6 +151,11 @@ private struct ScreenshotCard: View {
         content
             .modifier(GlassCard(radius: Self.radius))
             .animation(.snappy, value: library.screenshots)
+            .animation(.snappy(duration: 0.2), value: state.selection)
+            .animation(.snappy(duration: 0.2), value: state.isAdding)
+            .animation(.snappy, value: state.copied)
+            .animation(.easeOut(duration: 0.15), value: state.dragged)
+            .onChange(of: library.screenshots) { _, now in state.selection.keep(now.map(\.id)) }
     }
 
     @ViewBuilder private var content: some View {
@@ -150,8 +181,11 @@ private struct ScreenshotCard: View {
                             LazyVGrid(columns: columns, spacing: 8) {
                                 ForEach(group.screenshots) { shot in
                                     ScreenshotCell(
-                                        shot: shot, isCopied: copied == shot.id, radius: Self.radius - Self.inset,
-                                        library: library, copy: { copy(shot) }, close: close)
+                                        shot: shot, isCopied: state.copied.contains(shot.id),
+                                        isPicking: state.isAdding || !state.selection.isEmpty,
+                                        isPicked: state.selection.contains(shot.id),
+                                        isDragged: state.dragged.contains(shot.id),
+                                        radius: Self.radius - Self.inset, actions: actions)
                                 }
                             }
                         }
@@ -167,14 +201,6 @@ private struct ScreenshotCard: View {
         }
     }
 
-    private func copy(_ shot: Screenshot) {
-        guard library.copy(shot) else { return NSSound.beep() }
-        withAnimation(.snappy) { copied = shot.id }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            copied = nil
-            close()
-        }
-    }
 }
 
 private extension Period {
@@ -209,10 +235,12 @@ private struct GlassCard: ViewModifier {
 private struct ScreenshotCell: View {
     let shot: Screenshot
     let isCopied: Bool
+    /// Shows that clicking picks this one, and whether it is picked.
+    let isPicking: Bool
+    let isPicked: Bool
+    let isDragged: Bool
     let radius: Double
-    let library: ScreenshotLibrary
-    let copy: () -> Void
-    let close: () -> Void
+    let actions: ScreenshotActions
     @State private var isHovered = false
 
     var body: some View {
@@ -221,27 +249,22 @@ private struct ScreenshotCell: View {
             .overlay(alignment: .bottom) { if isHovered, !isCopied { caption } }
             .overlay { if isCopied { confirmation } }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
-            .contentShape(shape)
-            .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { isHovered = inside } }
-            .onTapGesture(perform: copy)
-            .onDrag { NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() }
-            .contextMenu {
-                Button("Copy", systemImage: "doc.on.doc", action: copy)
-                Button("Open", systemImage: "arrow.up.forward.app") { NSWorkspace.shared.open(shot.url); close() }
-                Button("Show in Finder", systemImage: "folder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([shot.url]); close()
-                }
-                Divider()
-                Button("Move to Trash", systemImage: "trash") { library.trash(shot) }
-            }
+            .overlay(shape.strokeBorder(
+                isPicked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.1)), lineWidth: isPicked ? 3 : 0.5))
+            .overlay(alignment: .topTrailing) { if isPicking, !isCopied { mark } }
+            .scaleEffect(isPicked ? ScreenshotPanel.pickedScale : 1)
+            .opacity(isDragged ? 0.35 : 1)
+            .overlay(ScreenshotMouse(shot: shot, actions: actions) { inside in
+                withAnimation(.easeOut(duration: 0.12)) { isHovered = inside }
+            })
             .transition(.scale(scale: 0.8).combined(with: .opacity))
             .accessibilityElement()
             .accessibilityLabel(
                 "\(shot.source == .clipboard ? "Clipboard screenshot" : shot.url.lastPathComponent), \(time)")
             .accessibilityHint("Copies it")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default, copy)
+            .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default) { actions.copy([shot]) }
+            .accessibilityAction(named: isPicked ? "Deselect" : "Select") { actions.click(shot, adding: true) }
     }
 
     private var time: String { shot.date.formatted(.relative(presentation: .named)) }
@@ -251,7 +274,7 @@ private struct ScreenshotCell: View {
             Image(systemName: shot.source == .clipboard ? "clipboard" : "folder")
             Text(time).lineLimit(1)
             Spacer(minLength: 0)
-            Image(systemName: "doc.on.doc")
+            if !isPicking { Image(systemName: "doc.on.doc") }
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(.white)
@@ -260,6 +283,16 @@ private struct ScreenshotCell: View {
         .padding(.bottom, 8)
         .background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom))
         .transition(.opacity)
+    }
+
+    private var mark: some View {
+        Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 20, weight: .medium))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, isPicked ? Color.accentColor : .white)
+            .shadow(color: .black.opacity(0.45), radius: 2)
+            .padding(8)
+            .transition(.opacity)
     }
 
     private var confirmation: some View {
@@ -290,6 +323,7 @@ private struct Thumbnail: View {
                 let request = QLThumbnailGenerator.Request(
                     fileAt: url, size: CGSize(width: 320, height: 320), scale: 2, representationTypes: .thumbnail)
                 image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+                Thumbnails[url] = image
             }
     }
 }

@@ -127,6 +127,15 @@ final class ScreenshotLibrary: ObservableObject {
         return copied
     }
 
+    /// Several go on the clipboard as files, because most apps paste only one picture.
+    func copy(_ screenshots: [Screenshot]) -> Bool {
+        if screenshots.count == 1 { return copy(screenshots[0]) }
+        pasteboard.clearContents()
+        let copied = pasteboard.writeObjects(screenshots.map { $0.url as NSURL })
+        lastChange = pasteboard.changeCount
+        return copied
+    }
+
     func trash(_ screenshot: Screenshot) {
         guard (try? FileManager.default.trashItem(at: screenshot.url, resultingItemURL: nil)) != nil
         else { return NSSound.beep() }

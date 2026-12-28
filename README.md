@@ -38,6 +38,9 @@ know where a button is, just tap it.
 Tap the top right section and your 30 latest screenshots open in the corner of the screen, including the ones you
 only copied to the clipboard. Click one to copy it, drag it into any app, or right-click for more.
 
+Hold Shift and click to pick several. Drag one of them and they all collapse into a folder that you can drop into a chat,
+an email or the Finder, where they arrive as separate files.
+
 ## Install
 
 You build EdgePad yourself, which takes one command. You need macOS 14 or later and

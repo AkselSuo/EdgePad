@@ -182,7 +182,61 @@ enum SelfTest {
         wait(0.8)
         check("open panel shows a new saved screenshot",
               library.screenshots.contains { $0.url.lastPathComponent == file.lastPathComponent && $0.source == .file })
-        panel.toggle()
+
+        // Real mouse events through the panel's window. The drag itself is caught before it starts,
+        // because a real one would drop the files wherever the pointer happens to be.
+        let shots = Array(library.screenshots.prefix(3))
+        var dragged: [NSDraggingItem] = []
+        panel.actions.begin = { _, items, _, _ in dragged = items }
+        func mouse(_ type: NSEvent.EventType, _ shot: Screenshot, _ flags: NSEvent.ModifierFlags = [], dx: Double = 0) {
+            guard let window = panel.window, let view = panel.actions.views.object(forKey: shot.id as NSString) else { return }
+            let point = view.convert(CGPoint(x: view.bounds.midX + dx, y: view.bounds.midY), to: nil)
+            if let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: flags, timestamp: Pointer.now, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(event) }
+            wait(0.05)
+        }
+        func files() -> [URL] {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.clearContents()
+            board.writeObjects(dragged.compactMap { $0.item as? NSPasteboardWriting })
+            return board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        }
+        wait(0.5)
+        for shot in shots { mouse(.leftMouseDown, shot, .shift); mouse(.leftMouseUp, shot, .shift) }
+        check("Shift-click picks several without closing the panel",
+              shots.count == 3 && panel.state.selection.ids == Set(shots.map(\.id)) && panel.frame != nil)
+        mouse(.leftMouseDown, shots[1]); mouse(.leftMouseDragged, shots[1], dx: 12)
+        check("dragging one takes all of them along as separate files",
+              Set(files().map(\.lastPathComponent)) == Set(shots.map(\.url.lastPathComponent)) && files().count == 3)
+        check("as one folder", dragged.compactMap { $0.imageComponents?.count }.reduce(0, +) == 1
+            && Set(dragged.map { "\($0.draggingFrame)" }).count == 1 && panel.actions.gathering.model.items.count == 3)
+        panel.actions.dragEnded(dropped: false, at: CGPoint(x: 500, y: 500))
+        let flying = panel.actions.gathering.model.items
+        check("dropping it nowhere sends each one back to its place", flying.count == 3 && panel.state.dragged.count == 3
+            && zip(flying, shots).allSatisfy { item, shot in
+                guard let window = panel.window, let view = panel.actions.views.object(forKey: item.id as NSString) else { return false }
+                let place = window.convertToScreen(view.convert(view.bounds, to: nil))
+                return item.id == shot.id && abs(place.midX - item.frame.midX) < 1 && abs(place.midY - item.frame.midY) < 1
+            })
+        wait(1)
+        check("and keeps them picked", panel.state.dragged.isEmpty && panel.actions.gathering.model.items.isEmpty
+            && panel.state.selection.ids.count == 3)
+        check("the menu is about all of them", panel.actions.menu(for: shots[0]).items.first?.title == "Copy 3 Screenshots")
+        check("copying them puts three files on the clipboard", library.copy(shots)
+            && board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.count == 3)
+        panel.actions.dragEnded(dropped: true, at: .zero)
+        check("a finished drag clears the picks", panel.state.selection.isEmpty)
+        mouse(.leftMouseDown, shots[0]); mouse(.leftMouseDragged, shots[0], dx: 12)
+        check("without picking, one screenshot is dragged alone", files().map(\.lastPathComponent) == [shots[0].url.lastPathComponent])
+        panel.actions.dragEnded(dropped: true, at: .zero)
+        let changes = board.changeCount
+        mouse(.leftMouseDown, shots[0]); mouse(.leftMouseUp, shots[0])
+        check("a plain click still copies", board.changeCount != changes && panel.state.copied == [shots[0].id])
+        wait(0.8)
+        check("and closes the panel", panel.frame == nil)
+        panel.toggle(); wait(0.1); panel.toggle()
         check("second tap closes it", panel.frame == nil)
         board.releaseGlobally()
         try? FileManager.default.removeItem(at: folder)
@@ -196,12 +250,13 @@ enum SelfTest {
 
     /// Glass only looks right composited by the system, so this captures the app's own windows:
     /// the card over a backdrop. macOS lets an app capture itself without permission.
-    private static func capture(_ library: ScreenshotLibrary, to file: URL) {
+    private static func capture(_ library: ScreenshotLibrary, picking: Int = 0, to file: URL) {
         let area = CGRect(x: 200, y: 200, width: 460, height: 640)
         let state = ScreenshotPanel.State()
+        for shot in library.screenshots.prefix(picking) { _ = state.selection.click(shot.id, adding: true) }
         let backdrop = LinearGradient(
             colors: [.indigo, .pink, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
-        let root = ZStack { backdrop; ScreenshotCorner(library: library, state: state, close: {}) }
+        let root = ZStack { backdrop; ScreenshotCorner(library: library, state: state, actions: ScreenshotActions(library: library, state: state, close: {})) }
         let window = NSWindow(contentRect: area, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: root)
         window.setFrame(area, display: true)
@@ -225,6 +280,41 @@ enum SelfTest {
             } catch { print("capture: \(error.localizedDescription)") }
         }
         while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        window.orderOut(nil)
+    }
+
+    /// Pictures of the folder opening, taken while it moves.
+    private static func film(_ library: ScreenshotLibrary, to folder: URL) {
+        let area = CGRect(x: 200, y: 200, width: 760, height: 420)
+        let overlay = GatheringOverlay()
+        let window = NSWindow(contentRect: area, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: GatheringView(model: overlay.model, screen: area).background(Color(white: 0.9)))
+        window.setFrame(area, display: true)
+        window.orderFrontRegardless()
+        let shots = Array(library.screenshots.prefix(3))
+        let items = shots.enumerated().map { index, shot in
+            GatheringOverlay.Item(id: shot.id, image: NSImage(contentsOf: shot.url), frame: CGRect(
+                x: area.minX + (index == 1 ? 590 : 430), y: area.minY + (index == 2 ? 30 : 140), width: 150, height: 100))
+        }
+        guard let picture = ScreenshotActions.picture(FolderView(images: items.map(\.image), count: 3)) else { return }
+        var done = false
+        Task { @MainActor in
+            defer { done = true }
+            guard #available(macOS 14.4, *), let content = try? await SCShareableContent.currentProcess,
+                  let own = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { return }
+            let configuration = SCStreamConfiguration()
+            configuration.width = Int(area.width); configuration.height = Int(area.height)
+            let start = Pointer.now
+            overlay.scatter(items, folder: picture, from: CGPoint(x: area.minX + 150, y: area.minY + 270), on: []) {}
+            while Pointer.now - start < 0.9 {
+                let time = Int((Pointer.now - start) * 1000)
+                guard let image = try? await SCScreenshotManager.captureImage(
+                    contentFilter: SCContentFilter(desktopIndependentWindow: own), configuration: configuration) else { continue }
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                    .write(to: folder.appendingPathComponent(String(format: "opening-%04d.png", time)))
+            }
+        }
+        while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         window.orderOut(nil)
     }
 
@@ -283,6 +373,12 @@ enum SelfTest {
         let library = ScreenshotLibrary(pasteboard: .withUniqueName(), folder: temporary)
         library.showOnlyClipboard()
         capture(library, to: URL(fileURLWithPath: folder).appendingPathComponent("screenshots.png"))
+        capture(library, picking: 3, to: URL(fileURLWithPath: folder).appendingPathComponent("picking.png"))
+        for count in [2, 5] {
+            let images = library.screenshots.prefix(min(count, 3)).map { NSImage(contentsOf: $0.url) }
+            write(FolderView(images: images, count: count).padding(20).background(Color(white: 0.9)), "folder-\(count)")
+        }
+        film(library, to: URL(fileURLWithPath: folder))
         try? FileManager.default.removeItem(at: temporary)
         exit(0)
     }

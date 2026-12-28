@@ -72,3 +72,36 @@ import Testing
         #expect(result.map(\.url.lastPathComponent) == ["b", "c"])
     }
 }
+
+@Suite struct SelectionTests {
+    private func picked(_ ids: String...) -> ScreenshotSelection {
+        var selection = ScreenshotSelection()
+        for id in ids { _ = selection.click(id, adding: true) }
+        return selection
+    }
+
+    @Test func plainClickCopiesUntilSomethingIsPicked() {
+        var selection = ScreenshotSelection()
+        let copies = !selection.click("a", adding: false)
+        #expect(copies && selection.isEmpty)
+        selection = picked("a")
+        let keepsPicking = selection.click("b", adding: false)
+        #expect(keepsPicking && selection.ids == ["a", "b"])
+        _ = selection.click("a", adding: true)
+        _ = selection.click("b", adding: false)
+        let copiesAgain = !selection.click("b", adding: false)
+        #expect(copiesAgain && selection.isEmpty)
+    }
+    @Test func draggingAPickedOneTakesAllAndAnotherGoesAlone() {
+        var selection = picked("a", "b")
+        let all = selection.drag("a", adding: false), alone = selection.drag("c", adding: false)
+        #expect(all == ["a", "b"] && alone == ["c"] && selection.ids == ["a", "b"])
+        let joined = selection.drag("c", adding: true)
+        #expect(joined == ["a", "b", "c"] && selection.ids == joined)
+    }
+    @Test func forgetsScreenshotsThatAreGone() {
+        var selection = picked("a", "b")
+        selection.keep(["b", "c"])
+        #expect(selection.ids == ["b"])
+    }
+}
