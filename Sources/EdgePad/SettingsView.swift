@@ -224,10 +224,11 @@ private struct FingerDots: View {
                 context.fill(Path(ellipseIn: dot), with: .color((touch.isPalm ? Color.orange : .accentColor).opacity(0.6)))
                 guard finger.size > 0 else { continue }
                 let text = context.resolve(Text(touch.isPalm ? "Palm, \(Int(finger.size)) mm" : "\(Int(finger.size)) mm").font(.caption))
-                let half = text.measure(in: size).width / 2 + 6
+                let half: CGFloat = text.measure(in: size).width / 2 + 6
                 let above = center.y - radius - 12
-                let place = CGPoint(
-                    x: min(max(center.x, half + 4), size.width - half - 4), y: above > 12 ? above : center.y + radius + 12)
+                let rightmost: CGFloat = size.width - half - 4
+                let below: CGFloat = center.y + radius + 12
+                let place = CGPoint(x: min(max(center.x, half + 4), rightmost), y: above > 12 ? above : below)
                 let plate = CGRect(x: place.x - half, y: place.y - 9, width: 2 * half, height: 18)
                 context.fill(Path(roundedRect: plate, cornerRadius: 5), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.85)))
                 context.draw(text, at: place)
