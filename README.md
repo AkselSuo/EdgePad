@@ -44,8 +44,21 @@ an email or the Finder, where they arrive as separate files.
 
 ## Install
 
-You build EdgePad yourself, which takes one command. You need macOS 14 or later and
-[Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later.
+1. **[Download EdgePad](https://github.com/AkselSuo/EdgePad/releases/latest/download/EdgePad.zip)**, open the zip and
+   drag EdgePad to your **Applications** folder. You need macOS 14 or later.
+2. Open it. macOS says it can't check the app, because EdgePad doesn't have a paid Apple certificate. Click **Done**.
+3. Go to **System Settings › Privacy & Security**, scroll down to the message about EdgePad and click **Open Anyway**.
+   You only do this once.
+4. Turn EdgePad on in **System Settings › Privacy & Security › Accessibility**. EdgePad needs that to press the media and
+   screenshot keys for you, and to stop a tap on an edge from also clicking what is under the pointer.
+
+New versions show up in EdgePad's menu and settings. Click **Update**, and EdgePad installs it and opens again.
+
+To remove it, quit EdgePad from the menu bar and delete it from Applications.
+
+### Or build it yourself
+
+It takes one command, and [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later.
 
 ```bash
 git clone https://github.com/AkselSuo/EdgePad.git
@@ -53,11 +66,8 @@ cd EdgePad
 scripts/build.sh --install
 ```
 
-This puts EdgePad in your Applications folder and opens it. Then turn it on in **System Settings › Privacy & Security ›
-Accessibility**. EdgePad needs that to press the media and screenshot keys for you, and to stop a tap on an edge from
-also clicking what is under the pointer.
-
-To remove it, quit EdgePad from the menu bar and delete it from Applications.
+This puts EdgePad in your Applications folder and opens it. Then do step 4 above. A copy you built yourself has no
+Update button and never goes online. To update it, run `git pull` and build again.
 
 ## How it avoids accidents
 
@@ -70,7 +80,8 @@ To remove it, quit EdgePad from the menu bar and delete it from Applications.
 
 ## Privacy
 
-EdgePad has no accounts, no tracking and no network code. macOS keeps no clipboard history, so EdgePad saves copied
+EdgePad has no accounts and no tracking. It goes online for one thing: once a day it asks GitHub whether there is a new
+version, and you can turn that off in settings. Updates only install if they are signed with EdgePad's own key. macOS keeps no clipboard history, so EdgePad saves copied
 screenshots itself while it runs, in `~/Library/Application Support/EdgePad/Screenshots`. They stay on your Mac, for
 7 days and at most 50. It stops collecting them when no button uses Recent screenshots.
 
@@ -88,10 +99,15 @@ screenshots itself while it runs, in `~/Library/Application Support/EdgePad/Scre
 | --- | --- |
 | `swift test` | Tests the gesture and screenshot logic |
 | `scripts/build.sh` | Builds `build/EdgePad.app` |
+| `scripts/release.sh 1.2.0` | Makes the signed download and the list of versions. GitHub runs it for you, see below |
 | `build/EdgePad.app/Contents/MacOS/EdgePad --selftest` | Plays simulated touches, checks the real volume, brightness and mute, then puts them back |
 | `build/EdgePad.app/Contents/MacOS/EdgePad --snapshot <folder>` | Draws the settings and on-screen messages to PNG files |
 
 `Sources/EdgePadCore` holds the logic that doesn't touch the system, and `Sources/EdgePad` the app itself.
+
+To release a version, describe it in [CHANGELOG.md](CHANGELOG.md), then push a tag such as `v1.2.0`. GitHub builds, tests,
+signs and publishes it, and everyone who downloaded EdgePad gets the update. Updates are installed by
+[Sparkle](https://sparkle-project.org).
 
 <details>
 <summary><b>How the launch film was made</b></summary>
@@ -118,7 +134,7 @@ film won't render from a fresh copy without adding your own. `swift keys.swift a
 ## License
 
 The code is under the [MIT License](LICENSE): use it, change it, make it yours. The line icons in the film are from
-[Lucide](https://lucide.dev) (ISC License).
+[Lucide](https://lucide.dev) (ISC License). The app includes [Sparkle](https://sparkle-project.org) (MIT License).
 
 EdgePad is not affiliated with Apple or Slack. Their names, logos and designs belong to them and are not covered by
 the license.

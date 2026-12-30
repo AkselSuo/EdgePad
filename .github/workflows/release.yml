@@ -1,0 +1,67 @@
+# Builds, tests, signs and publishes a version when its tag is pushed, for example v1.2.0.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    # Holds the signing secrets, and only version tags can use it.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - run: swift test
+
+      - name: Build and sign
+        env:
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          UPDATE_KEY_PRIVATE: ${{ secrets.UPDATE_KEY_PRIVATE }}
+        run: |
+          umask 077
+          keys="$RUNNER_TEMP/keys"
+          mkdir "$keys"
+          printf '%s' "$SIGNING_CERTIFICATE" | base64 --decode > "$keys/certificate.p12"
+          printf '%s' "$UPDATE_KEY_PRIVATE" > "$keys/update.key"
+
+          export SIGN_KEYCHAIN="$keys/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$SIGN_KEYCHAIN"
+          security set-keychain-settings "$SIGN_KEYCHAIN"
+          security unlock-keychain -p "$password" "$SIGN_KEYCHAIN"
+          security import "$keys/certificate.p12" -k "$SIGN_KEYCHAIN" -P "$SIGNING_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$SIGN_KEYCHAIN" > /dev/null
+          unset SIGNING_CERTIFICATE SIGNING_CERTIFICATE_PASSWORD UPDATE_KEY_PRIVATE
+          umask 022 # the app itself has to work for everyone on a Mac
+
+          SIGN_IDENTITY="EdgePad" UPDATE_KEY_FILE="$keys/update.key" scripts/release.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Remove the keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/keys/signing.keychain-db" || true
+          rm -rf "$RUNNER_TEMP/keys"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/release/EdgePad.zip build/release/appcast.xml \
+            --verify-tag --title "EdgePad ${GITHUB_REF_NAME#v}" --notes-file build/release/notes.md

@@ -3,6 +3,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let engine = Engine()
+    private let updates = Updates()
     private var statusItem: NSStatusItem?
     private var window: NSWindow?
 
@@ -38,17 +39,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add("Trackpad zones", #selector(toggle), on: engine.config.enabled)
         if !engine.trusted { add("Allow in Accessibility…", #selector(allow)) }
         menu.addItem(.separator())
+        if let version = updates?.available { add("Update to EdgePad \(version)…", #selector(update)) }
         add("Settings…", #selector(showSettings), key: ",")
         add("Quit EdgePad", #selector(quit), key: "q")
     }
 
     @objc private func toggle() { engine.config.enabled.toggle() }
     @objc private func allow() { engine.askForPermission() }
+    @objc private func update() { updates?.check() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func showSettings() {
         if window == nil {
-            let host = NSHostingController(rootView: SettingsView(engine: engine))
+            let host = NSHostingController(rootView: SettingsView(engine: engine, updates: updates))
             host.sizingOptions = .preferredContentSize
             let window = NSWindow(contentViewController: host)
             window.title = "EdgePad"

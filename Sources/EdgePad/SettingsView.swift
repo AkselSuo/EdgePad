@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var engine: Engine
+    var updates: Updates?
     @State private var selection: Zone = .top(0)
     @State private var shortcuts: [String] = []
 
@@ -47,6 +48,7 @@ struct SettingsView: View {
                     Toggle("Open at login", isOn: Binding(
                         get: { engine.launchesAtLogin }, set: engine.setLaunchesAtLogin))
                 }
+                if let updates { UpdateSettings(updates: updates) }
             }
             .formStyle(.grouped)
         }
@@ -236,5 +238,25 @@ private struct FingerDots: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct UpdateSettings: View {
+    @ObservedObject var updates: Updates
+
+    var body: some View {
+        Section("Updates") {
+            LabeledContent {
+                if updates.available != nil {
+                    Button("Update…", action: updates.check).buttonStyle(.borderedProminent)
+                } else {
+                    Button("Check Now", action: updates.check)
+                }
+            } label: {
+                Text(updates.available.map { "EdgePad \($0) is available" } ?? "EdgePad \(Updates.version)")
+                if updates.available != nil { Text("You have \(Updates.version)") }
+            }
+            Toggle("Check for updates every day", isOn: $updates.checksAutomatically)
+        }
     }
 }
